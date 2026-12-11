@@ -1,0 +1,68 @@
+rules_version = '2';
+// =============================================================
+//  Firestore Security Rules — AutoSepakat Workshop
+//  Copyright © SRISP 2026
+//
+//  - Hanya akun yang terdaftar di koleksi `staff/{uid}` yang
+//    bisa membaca/menulis data bengkel.
+//  - Admin (role == "admin") dapat mengelola staf, profil
+//    bengkel, dan menghapus work order.
+//  - Publik (tanpa login) hanya bisa MEMBUAT booking baru dan
+//    membaca profil bengkel (nama, alamat, jam buka).
+// =============================================================
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isStaff() {
+      return signedIn() && exists(/databases/$(database)/documents/staff/$(request.auth.uid));
+    }
+    function isAdmin() {
+      return isStaff() && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // ---- Staf / hak akses ----
+    match /staff/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isStaff());
+      allow write: if isAdmin();
+    }
+
+    // ---- Profil bengkel (dibaca halaman booking publik) ----
+    match /settings/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // ---- Booking online ----
+    match /bookings/{id} {
+      allow create: if isStaff() || (
+        request.resource.data.keys().hasOnly(['nama','hp','nopol','kendaraan','tanggal','jam','keluhan','status','createdAt','updatedAt'])
+        && request.resource.data.keys().hasAll(['nama','hp','nopol','tanggal','jam','keluhan','status'])
+        && request.resource.data.status == 'baru'
+        && request.resource.data.nama is string && request.resource.data.nama.size() > 0 && request.resource.data.nama.size() <= 80
+        && request.resource.data.hp is string && request.resource.data.hp.size() >= 8 && request.resource.data.hp.size() <= 16
+        && request.resource.data.nopol is string && request.resource.data.nopol.size() <= 14
+        && request.resource.data.kendaraan is string && request.resource.data.kendaraan.size() <= 60
+        && request.resource.data.tanggal is string && request.resource.data.tanggal.size() == 10
+        && request.resource.data.jam is string && request.resource.data.jam.size() == 5
+        && request.resource.data.keluhan is string && request.resource.data.keluhan.size() <= 500
+      );
+      allow read, update: if isStaff();
+      allow delete: if isAdmin();
+    }
+
+    // ---- Work order ----
+    match /orders/{id} {
+      allow read, create, update: if isStaff();
+      allow delete: if isAdmin();
+    }
+
+    // ---- Data master ----
+    match /customers/{id}  { allow read, write: if isStaff(); }
+    match /vehicles/{id}   { allow read, write: if isStaff(); }
+    match /parts/{id}      { allow read, write: if isStaff(); }
+    match /services/{id}   { allow read, write: if isStaff(); }
+    match /mechanics/{id}  { allow read, write: if isStaff(); }
+    match /stockLogs/{id}  { allow read, create: if isStaff(); allow update, delete: if isAdmin(); }
+  }
+}

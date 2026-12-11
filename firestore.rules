@@ -5,7 +5,7 @@ rules_version = '2';
 //
 //  - Hanya akun yang terdaftar di koleksi `staff/{uid}` yang
 //    bisa membaca/menulis data bengkel.
-//  - Admin (role == "admin") dapat mengelola staf, profil
+//  - Super Admin (email pemilik) & Admin (role == "admin") dapat mengelola staf, profil
 //    bengkel, dan menghapus work order.
 //  - Publik (tanpa login) hanya bisa MEMBUAT booking baru dan
 //    membaca profil bengkel (nama, alamat, jam buka).
@@ -14,17 +14,24 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() { return request.auth != null; }
+    // Super Admin (pemilik) — email harus sama dengan SUPERADMIN_EMAIL di firebase-config.js
+    function isSuper() {
+      return signedIn() && request.auth.token.email == 'autosepakat191126@gmail.com'
+        && request.auth.token.firebase.sign_in_provider == 'password';
+    }
     function isStaff() {
-      return signedIn() && exists(/databases/$(database)/documents/staff/$(request.auth.uid));
+      return isSuper() || (signedIn() && exists(/databases/$(database)/documents/staff/$(request.auth.uid)));
     }
     function isAdmin() {
-      return isStaff() && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role == 'admin';
+      return isSuper() || (isStaff() && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role in ['admin', 'superadmin']);
     }
 
     // ---- Staf / hak akses ----
     match /staff/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isStaff());
-      allow write: if isAdmin();
+      // role 'superadmin' hanya boleh ditulis oleh Super Admin sendiri
+      allow create, update: if isSuper() || (isAdmin() && request.resource.data.role in ['admin', 'staf']);
+      allow delete: if isSuper() || (isAdmin() && resource.data.role != 'superadmin');
     }
 
     // ---- Profil bengkel (dibaca halaman booking publik) ----

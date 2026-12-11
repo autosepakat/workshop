@@ -1,0 +1,23 @@
+{
+  "name": "AutoSepakat Workshop",
+  "short_name": "AutoSepakat",
+  "description": "Aplikasi manajemen bengkel sepeda motor AutoSepakat Workshop",
+  "lang": "id",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0a0a0b",
+  "theme_color": "#0a0a0b",
+  "categories": ["business", "productivity"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Servis Baru", "url": "./index.html#servis-baru", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Antrean Servis", "url": "./index.html#servis", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Booking Online", "url": "./booking.html", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ]
+}

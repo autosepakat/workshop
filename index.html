@@ -1,7 +1,110 @@
 <!doctype html>
-<html lang="id"><head><meta charset="utf-8">
-<title>AutoSepakat Workshop</title>
-<!-- File ini hanya untuk GitHub Pages / pratinjau dari root repo.
-     Firebase Hosting langsung menyajikan public/index.html sebagai halaman utama. -->
-<meta http-equiv="refresh" content="0; url=public/index.html">
-</head><body><a href="public/index.html">Buka AutoSepakat Workshop</a><br><small>Copyright © SRISP 2026</small></body></html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>AutoSepakat Workshop — Bengkel Sepeda Motor</title>
+  <meta name="description" content="AutoSepakat Workshop — sistem manajemen bengkel sepeda motor: servis, sparepart, kasir, booking online.">
+  <meta name="theme-color" content="#0a0a0b">
+  <meta name="copyright" content="Copyright © SRISP 2026">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="AutoSepakat">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon-192.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:ital,wght@0,600;0,700;0,800;1,700;1,800&family=Saira:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="boot" class="boot"><img src="logo-dark.png" alt="AutoSepakat Workshop"><div class="rev"><i></i></div></div>
+
+  <!-- ================= HALAMAN DEPAN / LOGIN ================= -->
+  <section id="login" class="login hidden">
+    <header class="login-top">
+      <img src="logo-dark.png" alt="AutoSepakat Workshop" class="login-logo">
+      <div class="login-top-actions">
+        <a href="booking.html" class="top-link">Booking Servis</a>
+        <button type="button" class="admin-btn" id="adminBtn" aria-label="Login admin">
+          <svg class="i" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z M9 12l2 2 4-4"/></svg><span>Admin</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="login-hero">
+      <div class="carbon"></div>
+      <div class="speed"></div>
+      <svg class="tacho" viewBox="0 0 400 400" aria-hidden="true">
+        <defs><mask id="arc"><circle cx="200" cy="200" r="168" fill="none" stroke="#fff" stroke-width="90" stroke-dasharray="791.7 1055.6" transform="rotate(135 200 200)"/></mask></defs>
+        <g mask="url(#arc)">
+          <circle cx="200" cy="200" r="186" class="t-ring"/>
+          <circle cx="200" cy="200" r="168" class="t-ticks" stroke-dasharray="3 23.39" transform="rotate(135 200 200)"/>
+          <circle cx="200" cy="200" r="160" class="t-minor" stroke-dasharray="1.5 11.07" transform="rotate(135 200 200)"/>
+        </g>
+        <circle cx="200" cy="200" r="176" class="t-red" stroke-dasharray="0 620 171.7 1200" transform="rotate(135 200 200)"/>
+        <g font-family="Saira Condensed, sans-serif" font-size="22" font-weight="700" class="t-num" text-anchor="middle">
+          <text x="92" y="318">0</text><text x="52" y="212">2</text><text x="92" y="106">4</text><text x="200" y="62">6</text><text x="308" y="106">8</text><text x="348" y="212" class="hot">10</text><text x="308" y="318" class="hot">12</text>
+        </g>
+        <text x="200" y="300" text-anchor="middle" class="t-unit">x1000 RPM</text>
+        <line x1="200" y1="200" x2="200" y2="58" class="t-needle"/>
+        <circle cx="200" cy="200" r="16" class="t-hub"/>
+      </svg>
+
+      <div class="hero-copy">
+        <div class="kicker"><span></span>Bengkel Sepeda Motor</div>
+        <h1>Servis cepat.<br><em>Harga sepakat.</em></h1>
+        <p>Sistem manajemen bengkel: antrean servis, sparepart & stok, kasir, booking online, dan laporan — dalam satu aplikasi.</p>
+        <div class="hero-specs">
+          <div><b>WO</b><span>Work order digital</span></div>
+          <div><b>STOK</b><span>Terpotong otomatis</span></div>
+          <div><b>WA</b><span>Notifikasi pelanggan</span></div>
+        </div>
+      </div>
+
+      <form class="login-card" id="loginForm" novalidate>
+        <div class="lc-kicker">Akses Staf</div>
+        <h2>Masuk</h2>
+        <div id="loginMsg"></div>
+        <div class="login-fields">
+          <label class="field"><span>Email</span><input type="email" name="email" required autocomplete="username" placeholder="nama@email.com"></label>
+          <label class="field"><span>Kata sandi</span>
+            <div class="pw-wrap"><input type="password" name="password" required autocomplete="current-password" placeholder="••••••••">
+              <button type="button" class="pw-eye" tabindex="-1" aria-label="Tampilkan kata sandi"><svg class="i" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg></button></div></label>
+          <button class="btn primary block lg" type="submit">Masuk <svg class="i" viewBox="0 0 24 24"><path d="M5 12h14 M12 5l7 7-7 7"/></svg></button>
+          <button type="button" class="link-btn" id="forgotBtn">Lupa kata sandi?</button>
+        </div>
+        <button type="button" class="btn ghost block" data-install hidden><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3"/></svg>Install Aplikasi</button>
+      </form>
+    </div>
+    <footer class="login-foot"><span>Copyright © SRISP 2026</span><a href="booking.html">Pelanggan? Booking servis online →</a></footer>
+  </section>
+
+  <!-- ================= APLIKASI ================= -->
+  <div id="app" class="layout hidden">
+    <aside class="sidebar">
+      <div class="brand"><img src="logo-dark.png" alt="AutoSepakat Workshop"></div>
+      <nav id="nav"></nav>
+      <div class="side-foot" id="userBox"></div>
+    </aside>
+    <div class="scrim" id="scrim"></div>
+    <main class="main">
+      <header class="topbar">
+        <button class="icon-btn" id="menuBtn" aria-label="Menu"><svg class="i" viewBox="0 0 24 24"><path d="M3 6h18 M3 12h18 M3 18h18"/></svg></button>
+        <h1 id="pageTitle"></h1>
+        <div id="topActions" class="top-actions"></div>
+      </header>
+      <div id="view" class="view"></div>
+      <footer class="foot">Copyright © SRISP 2026 · AutoSepakat Workshop</footer>
+    </main>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="print-area"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

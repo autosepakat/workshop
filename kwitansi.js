@@ -1,0 +1,75 @@
+// Halaman kwitansi publik (verifikasi) — AutoSepakat Workshop · Copyright © SRISP 2026
+import { db } from './db.js';
+import { esc, rp, num, fmtDT, waLink } from './util.js';
+import { loadLibs, qrSvg, barcodeSvg, receiptPDF, receiptFileName, terbilang } from './receipt.js';
+import { setupTheme } from './theme.js';
+import { setupPWA } from './pwa.js';
+setupTheme();
+setupPWA();
+
+const box = document.getElementById('kw');
+const id = new URLSearchParams(location.search).get('k') || '';
+
+(async () => {
+  let r = null;
+  try { await db.init(); if (id) r = await db.get('receipts', id); } catch (e) { console.error(e); }
+  if (!r) {
+    box.innerHTML = `<div class="card kw-invalid"><div class="done-check bad">!</div><h2>Kwitansi tidak ditemukan</h2>
+      <p class="muted">Tautan tidak valid atau kwitansi telah dibatalkan. Hubungi bengkel untuk informasi lebih lanjut.</p></div>`;
+    return;
+  }
+  await loadLibs();
+  const b = r.bengkel || {};
+  document.title = `Kwitansi ${r.receiptNo} · ${b.nama || 'AutoSepakat Workshop'}`;
+  box.innerHTML = `
+    <div class="kw-verified">✓ Kwitansi asli — diterbitkan oleh <b>${esc(b.nama)}</b></div>
+    <article class="kw-paper">
+      <header class="kw-head"><img src="logo.png" alt=""><div><b>${esc(b.nama)}</b><span>${esc(b.alamat)}</span>${b.hp ? `<span>Telp/WA ${esc(b.hp)}</span>` : ''}</div></header>
+      <div class="kw-title"><span>Kwitansi Pembayaran</span><small>No. ${esc(r.receiptNo)}</small></div>
+      <dl class="kw-rows">
+        <dt>Telah terima dari</dt><dd><b>${esc(r.customerNama)}</b></dd>
+        <dt>Uang sejumlah</dt><dd><b>${esc(terbilang(r.total))}</b></dd>
+        <dt>Untuk pembayaran</dt><dd>Servis ${esc(r.nopol)} (${esc(r.kendaraan || '-')}) , No. ${esc(r.orderNo)}</dd>
+      </dl>
+      <div class="kw-meta">
+        <div><span>Tanggal</span><b>${fmtDT(r.tanggal)}</b></div><div><span>No. Polisi</span><b>${esc(r.nopol)}</b></div>
+        <div><span>Kilometer</span><b>${r.km ? num(r.km) + ' km' : '-'}</b></div><div><span>Mekanik</span><b>${esc(r.mechanicNama || '-')}</b></div>
+        <div><span>Metode</span><b>${esc(r.metodeBayar || '-')}</b></div><div><span>Kasir</span><b>${esc(r.kasir || '-')}</b></div>
+      </div>
+      <table class="kw-items"><thead><tr><th>Uraian</th><th>Qty</th><th>Harga</th><th>Jumlah</th></tr></thead><tbody>
+        ${(r.items || []).map((i) => `<tr><td>${esc(i.nama)}</td><td>${num(i.qty)}</td><td>${rp(i.harga)}</td><td><b>${rp(i.qty * i.harga)}</b></td></tr>`).join('')}
+      </tbody></table>
+      <div class="kw-tot">
+        <div><span>Subtotal</span><span>${rp(r.subtotal)}</span></div>
+        ${r.diskon ? `<div><span>Diskon</span><span>- ${rp(r.diskon)}</span></div>` : ''}
+        <div class="grand"><span>Total</span><span>${rp(r.total)}</span></div>
+        <div><span>Dibayar</span><span>${rp(r.dibayar)}</span></div>
+        <div><span>Kembali</span><span>${rp(r.kembali)}</span></div>
+        <div class="kw-stamp">LUNAS</div>
+      </div>
+      <div class="kw-codes"><div class="kw-qr">${qrSvg(location.href, 120)}</div><div class="kw-bar">${barcodeSvg(r.receiptNo)}</div></div>
+      ${b.catatanNota ? `<p class="kw-note">${esc(b.catatanNota)}</p>` : ''}
+    </article>
+    <div class="kw-actions">
+      <button class="btn primary lg" id="dl">Unduh PDF</button>
+      <button class="btn lg" id="sh" hidden>Bagikan</button>
+      ${b.hp ? `<a class="btn wa lg" href="${waLink(b.hp, `Halo ${b.nama}, saya ${r.customerNama} (kwitansi ${r.receiptNo}).`)}" target="_blank" rel="noopener">Hubungi Bengkel</a>` : ''}
+    </div>`;
+  let blob = null;
+  const getBlob = async () => (blob ||= await receiptPDF(r, location.href));
+  getBlob().catch(() => {});
+  document.getElementById('dl').onclick = async () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(await getBlob()); a.download = receiptFileName(r);
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  const sh = document.getElementById('sh');
+  if (navigator.canShare) {
+    sh.hidden = false;
+    sh.onclick = async () => {
+      const file = new File([await getBlob()], receiptFileName(r), { type: 'application/pdf' });
+      if (navigator.canShare({ files: [file] })) navigator.share({ files: [file], title: 'Kwitansi ' + r.receiptNo }).catch(() => {});
+      else navigator.share({ url: location.href, title: 'Kwitansi ' + r.receiptNo }).catch(() => {});
+    };
+  }
+})();

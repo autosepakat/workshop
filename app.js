@@ -3,6 +3,8 @@
 import { db } from './db.js';
 import { SUPERADMIN_EMAIL } from './firebase-config.js';
 import { setupPWA, canInstall } from './pwa.js';
+import { setupTheme } from './theme.js';
+import { loadLibs, buildReceipt, receiptPDF, receiptUrl, receiptFileName, genToken } from './receipt.js';
 import {
   esc, rp, num, sum, pad, dayKey, today, addDays, fmtDate, fmtDT, toLocalInput, timeAgo,
   normPlate, fmtPlate, normHp, waLink, toCSV, download, icon,
@@ -49,6 +51,8 @@ const NAV = [
   ['jasa', 'Daftar Jasa', 'tag'],
   ['mekanik', 'Mekanik', 'user'],
   ['laporan', 'Laporan', 'chart'],
+  ['pengeluaran', 'Pengeluaran', 'wallet'],
+  ['komisi', 'Komisi Mekanik', 'percent', 'admin'],
   ['pengaturan', 'Pengaturan', 'sliders'],
 ];
 
@@ -229,7 +233,7 @@ $('#forgotBtn').addEventListener('click', async () => {
 function showApp() {
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
-  $('#nav').innerHTML = NAV.map(([r, l, ic]) => `<a href="#${r}" data-r="${r}">${icon(ic)}<span>${l}</span><b class="badge" hidden></b></a>`).join('');
+  $('#nav').innerHTML = NAV.filter((n) => n[3] !== 'admin' || isAdmin()).map(([r, l, ic]) => `<a href="#${r}" data-r="${r}">${icon(ic)}<span>${l}</span><b class="badge" hidden></b></a>`).join('');
   const nm = S.staff?.nama || S.user.email;
   $('#userBox').innerHTML = `<div class="avatar">${esc(nm.charAt(0).toUpperCase())}</div>
     <div class="who"><b>${esc(nm)}</b><small>${roleLabel(S.staff?.role)}</small></div>
@@ -292,6 +296,8 @@ const routes = {
   jasa: pageJasa,
   mekanik: pageMechanics,
   laporan: pageReport,
+  pengeluaran: pageExpenses,
+  komisi: pageKomisi,
   pengaturan: pageSettings,
 };
 const navOf = { order: 'servis', 'servis-baru': 'servis' };
@@ -584,7 +590,7 @@ async function pageOrder(id) {
       case 'antri': return a('start', 'Mulai Kerjakan', 'play', 'dark') + a('cancel', 'Batalkan WO', 'x', 'ghost danger') + (isAdmin() ? a('delete', 'Hapus WO', 'trash', 'ghost danger') : '');
       case 'dikerjakan': return a('finish', 'Tandai Selesai', 'check', 'ok') + a('print', 'Cetak Estimasi', 'printer') + a('cancel', 'Batalkan WO', 'x', 'ghost danger');
       case 'selesai': return a('pay', 'Terima Pembayaran', 'cash', 'primary') + (o.hp ? a('wa', 'Kabari Pelanggan (WA)', 'chat', 'wa') : '') + a('print', 'Cetak Tagihan', 'printer') + a('reopen', 'Buka Kembali', 'undo', 'ghost');
-      case 'lunas': return a('print', 'Cetak Nota', 'printer', 'primary') + (o.hp ? a('wa', 'Kirim Ucapan (WA)', 'chat', 'wa') : '') + (isAdmin() ? a('unpay', 'Batalkan Pembayaran', 'undo', 'ghost danger') : '');
+      case 'lunas': return a('receipt', 'Kwitansi PDF & WhatsApp', 'receipt', 'primary') + a('print', 'Cetak Nota', 'printer') + (isAdmin() ? a('unpay', 'Batalkan Pembayaran', 'undo', 'ghost danger') : '');
       case 'batal': return a('reactivate', 'Aktifkan Lagi', 'undo', 'dark') + (isAdmin() ? a('delete', 'Hapus WO', 'trash', 'ghost danger') : '');
       default: return '';
     }
@@ -678,8 +684,10 @@ async function pageOrder(id) {
       else if (a === 'pay') { openPay(); }
       else if (a === 'unpay') {
         if (!(await confirmBox('Batalkan pembayaran? Status kembali menjadi Selesai.', 'Batalkan pembayaran', true))) return draw();
-        await setStatus('selesai', { paidAt: '', dibayar: 0, kembali: 0, metodeBayar: '', kasir: '' });
+        if (o.receiptId) await db.remove('receipts', o.receiptId).catch(() => {});
+        await setStatus('selesai', { paidAt: '', dibayar: 0, kembali: 0, metodeBayar: '', kasir: '', receiptId: '' });
       } else if (a === 'print') { printNota(o); }
+      else if (a === 'receipt') { receiptModal(o); }
       else if (a === 'wa') { window.open(waLink(o.hp, waMessage(o)), '_blank', 'noopener'); }
       else if (a === 'delete') {
         if (!(await confirmBox(`Hapus permanen ${o.no}? Tindakan ini tidak bisa dibatalkan.`, 'Hapus', true))) return draw();
@@ -785,15 +793,85 @@ async function pageOrder(id) {
       onSubmit: async (d) => {
         if (d.dibayar < total) { toast('Jumlah dibayar kurang dari total tagihan', 'err'); return false; }
         await deduct();
-        await setStatus('lunas', { metodeBayar: d.metodeBayar, dibayar: d.dibayar, kembali: d.dibayar - total, paidAt: nowISO(), kasir: S.staff?.nama || S.user.email, stokDipotong: true });
+        const mk = mechanics.find((m) => m.id === o.mechanicId);
+        await setStatus('lunas', { komisi: komisiSnapshot(o, mk), metodeBayar: d.metodeBayar, dibayar: d.dibayar, kembali: d.dibayar - total, paidAt: nowISO(), kasir: S.staff?.nama || S.user.email, stokDipotong: true });
+        o.id = id;
+        await ensureReceipt(o).catch((e) => console.error(e));
         draw();
         toast('Pembayaran tersimpan — LUNAS');
-        setTimeout(async () => { if (await confirmBox('Cetak nota sekarang?', 'Cetak nota')) printNota(o); }, 50);
+        setTimeout(() => receiptModal(o, true), 60);
       },
     });
   }
 
   draw();
+}
+
+/* ---------- Kwitansi digital ---------- */
+async function ensureReceipt(o) {
+  const data = buildReceipt(o, S.settings, S.staff?.nama);
+  if (o.receiptId) { await db.set('receipts', o.receiptId, data); return o.receiptId; }
+  const rid = genToken();
+  await db.set('receipts', rid, data);
+  await db.update('orders', o.id, { receiptId: rid });
+  o.receiptId = rid;
+  return rid;
+}
+
+function receiptWaText(o, url) {
+  return `Halo ${o.customerNama}, terima kasih telah servis di ${S.settings.nama}.\n\n`
+    + `*KWITANSI PEMBAYARAN*\nNo: ${'KW' + String(o.no).replace(/^WO/, '')}\nKendaraan: ${o.nopol} (${o.kendaraan || '-'})\n`
+    + `Total: *${rp(o.total)}* — LUNAS (${o.metodeBayar || '-'})\n\n`
+    + `Lihat & unduh kwitansi PDF:\n${url}\n\nSemoga motornya nyaman dipakai. Sampai jumpa di servis berikutnya!`;
+}
+
+function receiptModal(o, justPaid = false) {
+  let blob = null, rec = null, url = '';
+  const prep = (async () => {
+    o.id ||= (location.hash.split('/')[1] || '');
+    const rid = await ensureReceipt(o);
+    url = receiptUrl(rid);
+    rec = buildReceipt(o, S.settings, S.staff?.nama);
+    await loadLibs();
+    blob = await receiptPDF(rec, url);
+    return blob;
+  })();
+  const canShareFile = !!navigator.canShare && navigator.canShare({ files: [new File([''], 'x.pdf', { type: 'application/pdf' })] });
+  modal({
+    title: justPaid ? 'Pembayaran Lunas' : 'Kwitansi Digital', hideSubmit: true,
+    body: `${justPaid ? `<div class="pay-total"><span>LUNAS · ${esc(o.metodeBayar || '')}</span><strong>${rp(o.total)}</strong></div>` : ''}
+      <div class="kw-prep" id="kwPrep"><div class="spinner"></div><span>Menyiapkan kwitansi PDF…</span></div>
+      <div class="kw-opts">
+        <button type="button" class="kw-opt wa" data-k="wa" ${o.hp ? '' : 'disabled'}>${icon('chat')}<b>Kirim ke WhatsApp ${esc(o.customerNama)}</b><small>${o.hp ? `Langsung ke ${esc(o.hp)} — berisi link kwitansi PDF` : 'Nomor HP pelanggan belum diisi'}</small></button>
+        ${canShareFile ? `<button type="button" class="kw-opt" data-k="share">${icon('share')}<b>Bagikan file PDF</b><small>Pilih WhatsApp lalu kontak pelanggan</small></button>` : ''}
+        <button type="button" class="kw-opt" data-k="dl">${icon('download')}<b>Unduh PDF</b><small>Simpan kwitansi ke perangkat</small></button>
+        <button type="button" class="kw-opt" data-k="view">${icon('receipt')}<b>Lihat kwitansi online</b><small>Halaman verifikasi + QR code</small></button>
+        <button type="button" class="kw-opt" data-k="print">${icon('printer')}<b>Cetak nota</b><small>Printer A5</small></button>
+      </div>`,
+    onOpen(form) {
+      prep.then(() => { $('#kwPrep', form).innerHTML = `${icon('check')}<span>Kwitansi siap · ${esc(receiptFileName(rec))}</span>`; $('#kwPrep', form).classList.add('ok'); })
+        .catch((e) => { $('#kwPrep', form).innerHTML = `<span>Gagal membuat PDF: ${esc(e.message)}</span>`; $('#kwPrep', form).classList.add('err'); });
+      $$('[data-k]', form).forEach((b) => (b.onclick = async () => {
+        const k = b.dataset.k;
+        if (k === 'wa') {
+          const w = window.open('', '_blank');
+          await prep.catch(() => {});
+          const link = waLink(o.hp, receiptWaText(o, url || receiptUrl(o.receiptId)));
+          if (w) w.location.href = link; else location.href = link;
+        } else if (k === 'share') {
+          await prep;
+          const file = new File([blob], receiptFileName(rec), { type: 'application/pdf' });
+          navigator.share({ files: [file], title: 'Kwitansi ' + rec.receiptNo, text: receiptWaText(o, url) }).catch(() => {});
+        } else if (k === 'dl') {
+          await prep;
+          download(receiptFileName(rec), blob, 'application/pdf', false);
+        } else if (k === 'view') {
+          await prep.catch(() => {});
+          window.open(url, '_blank', 'noopener');
+        } else if (k === 'print') printNota(o);
+      }));
+    },
+  });
 }
 
 function waMessage(o) {
@@ -1072,12 +1150,15 @@ function pageParts() {
           { name: 'qty', label: 'Jumlah masuk', type: 'number', min: 1, required: true },
           { name: 'hargaBeli', label: 'Harga beli baru (opsional)', type: 'number', step: 500, help: 'Kosongkan / 0 jika tidak berubah' },
           { name: 'supplier', label: 'Supplier / keterangan', full: true },
+          { name: 'catat', label: 'Catat sebagai pengeluaran (Pembelian Sparepart)', type: 'checkbox', default: true, full: true },
         ])}`,
         onSubmit: async (d) => {
           await db.adjustStock(p.id, d.qty);
           if (d.hargaBeli > 0) { await db.update('parts', p.id, { hargaBeli: d.hargaBeli }); p.hargaBeli = d.hargaBeli; }
           await db.add('stockLogs', { partId: p.id, nama: p.nama, qty: d.qty, hargaBeli: d.hargaBeli || p.hargaBeli || 0, supplier: d.supplier, oleh: S.staff?.nama || '' });
-          p.stok = (Number(p.stok) || 0) + d.qty; draw(); toast(`Stok ${p.nama} +${d.qty}`);
+          const biaya = d.qty * (d.hargaBeli || Number(p.hargaBeli) || 0);
+          if (d.catat && biaya > 0) await db.add('expenses', { tanggal: today(), kategori: 'Pembelian Sparepart', jumlah: biaya, metode: 'Tunai', keterangan: `Stok ${p.nama} +${d.qty}${d.supplier ? ' — ' + d.supplier : ''}`, partId: p.id, oleh: S.staff?.nama || '' });
+          p.stok = (Number(p.stok) || 0) + d.qty; draw(); toast(`Stok ${p.nama} +${d.qty}${d.catat && biaya > 0 ? ' · pengeluaran ' + rp(biaya) + ' dicatat' : ''}`);
         },
       }),
     }],
@@ -1111,15 +1192,219 @@ function pageMechanics() {
       { name: 'nama', label: 'Nama', required: true, full: true },
       { name: 'hp', label: 'No. HP', type: 'tel' },
       { name: 'spesialis', label: 'Keahlian', placeholder: 'Mesin, CVT, kelistrikan…' },
+      { name: 'komisiJasa', label: 'Komisi dari jasa (%)', type: 'number', step: 0.5, default: 30, attrs: 'max="100"', help: 'Persentase dari nilai jasa yang dikerjakan' },
+      { name: 'komisiPart', label: 'Komisi dari sparepart (%)', type: 'number', step: 0.5, default: 0, attrs: 'max="100"', help: 'Isi 0 jika tidak ada' },
       { name: 'aktif', label: 'Aktif (bisa dipilih di work order)', type: 'checkbox', default: true, full: true },
     ],
     columns: [
       { label: 'Nama', render: (m) => `<b>${esc(m.nama)}</b>` },
       { label: 'Keahlian', render: (m) => esc(m.spesialis || '-') },
       { label: 'No. HP', render: (m) => esc(m.hp || '-') },
+      { label: 'Komisi', render: (m) => `<b>${num(m.komisiJasa)}%</b> jasa${Number(m.komisiPart) ? ` · <b>${num(m.komisiPart)}%</b> part` : ''}` },
       { label: 'Status', render: (m) => (m.aktif !== false ? '<span class="chip s-selesai">Aktif</span>' : '<span class="chip s-lunas">Nonaktif</span>') },
     ],
   });
+}
+
+
+/* =========================================================
+   KOMISI — helper
+   ========================================================= */
+function komisiSnapshot(o, m) {
+  const it = o.items || [];
+  const jasa = sum(it.filter((i) => i.type === 'jasa'), (i) => i.qty * i.harga);
+  const part = sum(it.filter((i) => i.type === 'part'), (i) => i.qty * i.harga);
+  const jasaPct = Number(m?.komisiJasa) || 0, partPct = Number(m?.komisiPart) || 0;
+  return { mechanicId: m?.id || o.mechanicId || '', jasa, part, jasaPct, partPct, nilai: Math.round((jasa * jasaPct + part * partPct) / 100) };
+}
+// Pakai snapshot saat pembayaran (agar riwayat tidak berubah jika persentase diganti); jika belum ada, hitung dari persentase sekarang
+const komisiOf = (o, mechMap) => (o.komisi && o.komisi.mechanicId === o.mechanicId ? o.komisi : komisiSnapshot(o, mechMap[o.mechanicId]));
+
+function periodPicker() {
+  const t = today();
+  return `<div class="toolbar wrap">
+      <label class="field inline"><span>Dari</span><input type="date" id="dFrom" value="${t.slice(0, 8)}01"></label>
+      <label class="field inline"><span>Sampai</span><input type="date" id="dTo" value="${t}"></label>
+      <div class="seg" id="quick"><button data-q="7">7 hari</button><button data-q="month" class="on">Bulan ini</button><button data-q="last">Bulan lalu</button></div>
+    </div>`;
+}
+function bindPeriod(draw) {
+  const t = today();
+  $('#quick').onclick = (e) => {
+    const b = e.target.closest('[data-q]');
+    if (!b) return;
+    $$('#quick button').forEach((x) => x.classList.toggle('on', x === b));
+    const d = new Date();
+    if (b.dataset.q === '7') { $('#dFrom').value = addDays(t, -6); $('#dTo').value = t; }
+    if (b.dataset.q === 'month') { $('#dFrom').value = t.slice(0, 8) + '01'; $('#dTo').value = t; }
+    if (b.dataset.q === 'last') {
+      $('#dFrom').value = dayKey(new Date(d.getFullYear(), d.getMonth() - 1, 1).toISOString());
+      $('#dTo').value = dayKey(new Date(d.getFullYear(), d.getMonth(), 0).toISOString());
+    }
+    draw();
+  };
+  $('#dFrom').onchange = $('#dTo').onchange = () => { $$('#quick button').forEach((x) => x.classList.remove('on')); draw(); };
+}
+
+/* =========================================================
+   PENGELUARAN
+   ========================================================= */
+const EXP_CATS = ['Gaji Karyawan', 'Komisi Mekanik', 'Pembelian Sparepart', 'Listrik & Air', 'Sewa Tempat', 'Internet & Pulsa', 'Peralatan & Perawatan', 'Konsumsi', 'Transportasi', 'Pajak & Retribusi', 'Lain-lain'];
+// Tidak mengurangi laba bersih secara langsung: belanja stok sudah dihitung lewat modal sparepart terjual,
+// komisi sudah dihitung otomatis dari transaksi.
+const NON_OPS = ['Pembelian Sparepart', 'Komisi Mekanik'];
+const EXP_FIELDS = [
+  { name: 'tanggal', label: 'Tanggal', type: 'date', required: true },
+  { name: 'kategori', label: 'Kategori', type: 'select', options: EXP_CATS },
+  { name: 'jumlah', label: 'Jumlah (Rp)', type: 'number', step: 500, required: true, attrs: 'min="1"' },
+  { name: 'metode', label: 'Dibayar dengan', type: 'select', options: ['Tunai', 'Transfer', 'QRIS', 'Debit'] },
+  { name: 'keterangan', label: 'Keterangan', type: 'textarea', rows: 2, full: true, placeholder: 'Contoh: token listrik Desember, gaji admin, beli kunci momen' },
+];
+
+async function pageExpenses() {
+  setTitle('Pengeluaran', `<button class="btn primary" id="btnAdd">${icon('plus')}<span>Pengeluaran</span></button>`);
+  const rows = await db.list('expenses');
+  view.innerHTML = periodPicker() + `
+    <div class="toolbar"><div class="search">${icon('search')}<input id="q" type="search" placeholder="Cari keterangan…"></div>
+      <select id="fCat" class="inline-select"><option value="">Semua kategori</option>${EXP_CATS.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
+    <div id="sum"></div><div class="card flush" id="list"></div>`;
+
+  const draw = () => {
+    const from = $('#dFrom').value, to = $('#dTo').value, q = $('#q').value.trim().toLowerCase(), cat = $('#fCat').value;
+    const inRange = rows.filter((e) => e.tanggal >= from && e.tanggal <= to);
+    const f = inRange.filter((e) => (!cat || e.kategori === cat) && (!q || `${e.keterangan} ${e.kategori}`.toLowerCase().includes(q)))
+      .sort((a, b) => (b.tanggal + (b.createdAt || '')).localeCompare(a.tanggal + (a.createdAt || '')));
+    const tot = sum(inRange, (e) => e.jumlah);
+    const ops = sum(inRange.filter((e) => !NON_OPS.includes(e.kategori)), (e) => e.jumlah);
+    const byCat = [...inRange.reduce((m, e) => m.set(e.kategori, (m.get(e.kategori) || 0) + (Number(e.jumlah) || 0)), new Map())].sort((a, b) => b[1] - a[1]);
+    const max = Math.max(1, ...byCat.map((x) => x[1]));
+    $('#sum').innerHTML = `<div class="kpis">
+        ${kpi('Total pengeluaran', rp(tot), 'wallet', `${inRange.length} catatan`, true)}
+        ${kpi('Biaya operasional', rp(ops), 'sliders', 'mengurangi laba bersih')}
+        ${kpi('Belanja sparepart', rp(sum(inRange.filter((e) => e.kategori === 'Pembelian Sparepart'), (e) => e.jumlah)), 'box', 'masuk stok')}
+        ${kpi('Komisi dibayar', rp(sum(inRange.filter((e) => e.kategori === 'Komisi Mekanik'), (e) => e.jumlah)), 'percent')}
+      </div>
+      ${byCat.length ? `<section class="card mb"><div class="card-head"><h2>Per Kategori</h2></div><div class="bars">${byCat.map(([k, v]) => `<div class="bar-row cat"><span>${esc(k)}</span><div class="bar"><i style="width:${(v / max) * 100}%"></i></div><b>${rp(v)}</b></div>`).join('')}</div></section>` : ''}`;
+    $('#list').innerHTML = f.length ? table([
+      { label: 'Tanggal', render: (e) => `<b>${fmtDate(e.tanggal)}</b>` },
+      { label: 'Kategori', render: (e) => `<span class="tag ${NON_OPS.includes(e.kategori) ? '' : 'part'}">${esc(e.kategori)}</span>` },
+      { label: 'Keterangan', render: (e) => `${esc(e.keterangan || '-')}<div class="muted small">${esc(e.metode || '')}${e.oleh ? ' · ' + esc(e.oleh) : ''}</div>` },
+      { label: 'Jumlah', cls: 'r', render: (e) => `<b>${rp(e.jumlah)}</b>` },
+      { label: '', cls: 'r nowrap', render: (e) => `<button class="icon-btn" data-edit="${e.id}" title="Ubah">${icon('edit')}</button>${isAdmin() ? `<button class="icon-btn" data-del="${e.id}" title="Hapus">${icon('trash')}</button>` : ''}` },
+    ], f) : empty('Belum ada pengeluaran pada periode ini.');
+  };
+  const openForm = (row) => modal({
+    title: row ? 'Ubah Pengeluaran' : 'Catat Pengeluaran', body: fieldsHTML(EXP_FIELDS, row || { tanggal: today() }),
+    onSubmit: async (d) => {
+      if (row) { await db.update('expenses', row.id, d); Object.assign(row, d); }
+      else { const id = await db.add('expenses', { ...d, oleh: S.staff?.nama || '' }); rows.push({ id, ...d, oleh: S.staff?.nama || '', createdAt: nowISO() }); }
+      draw(); toast('Pengeluaran tersimpan');
+    },
+  });
+  $('#btnAdd').onclick = () => openForm();
+  $('#q').oninput = draw; $('#fCat').onchange = draw;
+  $('#list').onclick = async (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const row = rows.find((r) => r.id === (b.dataset.edit || b.dataset.del)); if (!row) return;
+    if (b.dataset.edit) openForm(row);
+    else if (await confirmBox(`Hapus pengeluaran ${rp(row.jumlah)} (${row.kategori})?`, 'Hapus', true)) {
+      await db.remove('expenses', row.id); rows.splice(rows.indexOf(row), 1); draw(); toast('Dihapus');
+    }
+  };
+  bindPeriod(draw);
+  draw();
+}
+
+/* =========================================================
+   KOMISI MEKANIK
+   ========================================================= */
+async function pageKomisi() {
+  if (!isAdmin()) { setTitle('Komisi Mekanik'); view.innerHTML = empty('Halaman ini khusus admin.'); return; }
+  setTitle('Komisi Mekanik', `<a class="btn" href="#mekanik">${icon('user')}<span>Atur persentase</span></a>`);
+  const [orders, mechanics, expenses] = await Promise.all([db.list('orders'), db.list('mechanics'), db.list('expenses')]);
+  const mechMap = Object.fromEntries(mechanics.map((m) => [m.id, m]));
+  view.innerHTML = periodPicker() + '<div id="kom"></div>';
+  let data = [];
+
+  const draw = () => {
+    const from = $('#dFrom').value, to = $('#dTo').value;
+    const paid = orders.filter((o) => o.status === 'lunas' && o.mechanicId && dayKey(o.paidAt) >= from && dayKey(o.paidAt) <= to);
+    data = mechanics.map((m) => {
+      const os = paid.filter((o) => o.mechanicId === m.id).map((o) => ({ o, k: komisiOf(o, mechMap) }));
+      const dibayar = sum(expenses.filter((e) => e.kategori === 'Komisi Mekanik' && e.mechanicId === m.id && e.periodeFrom >= from && e.periodeTo <= to), (e) => e.jumlah);
+      const total = sum(os, (x) => x.k.nilai);
+      return { m, os, n: os.length, jasa: sum(os, (x) => x.k.jasa), part: sum(os, (x) => x.k.part), total, dibayar, sisa: Math.max(0, total - dibayar) };
+    }).filter((r) => r.n || r.dibayar || r.m.aktif !== false).sort((a, b) => b.total - a.total);
+    const T = sum(data, (r) => r.total), P = sum(data, (r) => r.dibayar);
+    $('#kom').innerHTML = `
+      <div class="kpis">
+        ${kpi('Total komisi', rp(T), 'percent', `${fmtDate(from)} – ${fmtDate(to)}`, true)}
+        ${kpi('Sudah dibayar', rp(P), 'check')}
+        ${kpi('Belum dibayar', rp(Math.max(0, T - P)), 'clock')}
+        ${kpi('Unit dikerjakan', num(sum(data, (r) => r.n)), 'wrench')}
+      </div>
+      <div class="kom-grid">${data.map((r, i) => `
+        <article class="card kom">
+          <div class="kom-head"><div class="avatar">${esc(r.m.nama.charAt(0))}</div><div><b>${esc(r.m.nama)}</b><small>${num(r.m.komisiJasa)}% jasa${Number(r.m.komisiPart) ? ' · ' + num(r.m.komisiPart) + '% part' : ''}</small></div>
+            ${r.sisa > 0 ? '<span class="chip s-kerja">Belum lunas</span>' : r.total > 0 ? '<span class="chip s-selesai">Lunas</span>' : ''}</div>
+          <div class="kom-big">${rp(r.total)}</div>
+          <div class="pl">
+            <div class="pl-row"><span>${r.n} unit · jasa ${rp(r.jasa)}</span><span></span></div>
+            ${r.part ? `<div class="pl-row"><span>Sparepart ${rp(r.part)}</span><span></span></div>` : ''}
+            <div class="pl-row"><span>Sudah dibayar</span><span>${rp(r.dibayar)}</span></div>
+            <div class="pl-row sub"><span>Sisa</span><span>${rp(r.sisa)}</span></div>
+          </div>
+          <div class="btn-row wrap">
+            <button class="btn sm primary" data-k="pay" data-i="${i}" ${r.sisa > 0 ? '' : 'disabled'}>${icon('cash')}Bayar</button>
+            <button class="btn sm" data-k="det" data-i="${i}">${icon('receipt')}Rincian</button>
+            ${r.m.hp ? `<button class="btn sm wa" data-k="wa" data-i="${i}">${icon('chat')}Slip WA</button>` : ''}
+          </div>
+        </article>`).join('') || empty('Belum ada mekanik.')}</div>
+      <p class="muted small">Komisi dihitung dari transaksi <b>lunas</b> pada periode ini, memakai persentase yang berlaku saat pembayaran. Pembayaran komisi otomatis tercatat di Pengeluaran (kategori Komisi Mekanik).</p>`;
+  };
+
+  const slipText = (r) => {
+    const from = $('#dFrom').value, to = $('#dTo').value;
+    return `*SLIP KOMISI MEKANIK*\n${S.settings.nama}\n\nNama: ${r.m.nama}\nPeriode: ${fmtDate(from)} – ${fmtDate(to)}\n\n`
+      + r.os.map((x) => `• ${fmtDate(x.o.paidAt)} ${x.o.nopol} — ${rp(x.k.nilai)}`).join('\n')
+      + `\n\nUnit: ${r.n}\nJasa: ${rp(r.jasa)} × ${num(r.m.komisiJasa)}%${r.part ? `\nSparepart: ${rp(r.part)} × ${num(r.m.komisiPart)}%` : ''}\n*Total komisi: ${rp(r.total)}*\nSudah dibayar: ${rp(r.dibayar)}\nSisa: ${rp(r.sisa)}\n\nTerima kasih atas kerja kerasnya! 💪`;
+  };
+
+  $('#kom').onclick = (e) => {
+    const b = e.target.closest('[data-k]'); if (!b) return;
+    const r = data[+b.dataset.i];
+    if (b.dataset.k === 'wa') window.open(waLink(r.m.hp, slipText(r)), '_blank', 'noopener');
+    if (b.dataset.k === 'det') modal({
+      title: 'Rincian Komisi — ' + r.m.nama, hideSubmit: true, wide: true,
+      body: r.os.length ? table([
+        { label: 'Tanggal', render: (x) => `${fmtDate(x.o.paidAt)}<div class="muted small">${esc(x.o.no)}</div>` },
+        { label: 'Kendaraan', render: (x) => plate(x.o.nopol) },
+        { label: 'Jasa', cls: 'r', render: (x) => `${rp(x.k.jasa)}<div class="muted small">${num(x.k.jasaPct)}%</div>` },
+        { label: 'Part', cls: 'r', render: (x) => `${rp(x.k.part)}<div class="muted small">${num(x.k.partPct)}%</div>` },
+        { label: 'Komisi', cls: 'r', render: (x) => `<b>${rp(x.k.nilai)}</b>` },
+      ], r.os) : '<p class="muted">Tidak ada transaksi pada periode ini.</p>',
+    });
+    if (b.dataset.k === 'pay') {
+      const from = $('#dFrom').value, to = $('#dTo').value;
+      modal({
+        title: 'Bayar Komisi — ' + r.m.nama, submit: 'Simpan pembayaran',
+        body: `<div class="pay-total"><span>Sisa komisi ${fmtDate(from)} – ${fmtDate(to)}</span><strong>${rp(r.sisa)}</strong></div>` + fieldsHTML([
+          { name: 'jumlah', label: 'Jumlah dibayar (Rp)', type: 'number', step: 500, required: true, attrs: 'min="1"' },
+          { name: 'tanggal', label: 'Tanggal bayar', type: 'date', required: true },
+          { name: 'metode', label: 'Metode', type: 'select', options: ['Tunai', 'Transfer', 'QRIS'] },
+          { name: 'keterangan', label: 'Catatan', full: true },
+        ], { jumlah: r.sisa, tanggal: today(), keterangan: `Komisi ${r.m.nama} ${fmtDate(from)} – ${fmtDate(to)}` }),
+        onSubmit: async (d) => {
+          const exp = { ...d, kategori: 'Komisi Mekanik', mechanicId: r.m.id, mechanicNama: r.m.nama, periodeFrom: from, periodeTo: to, oleh: S.staff?.nama || '' };
+          const id = await db.add('expenses', exp);
+          expenses.push({ id, ...exp });
+          draw(); toast(`Komisi ${r.m.nama} ${rp(d.jumlah)} dibayar & dicatat`);
+        },
+      });
+    }
+  };
+  bindPeriod(draw);
+  draw();
 }
 
 /* =========================================================
@@ -1127,7 +1412,8 @@ function pageMechanics() {
    ========================================================= */
 async function pageReport() {
   setTitle('Laporan', `<button class="btn" id="btnCsv">${icon('download')}<span>Export CSV</span></button>`);
-  const orders = await db.list('orders');
+  const [orders, expenses, mechanics] = await Promise.all([db.list('orders'), db.list('expenses'), db.list('mechanics')]);
+  const mechMap = Object.fromEntries(mechanics.map((m) => [m.id, m]));
   const t = today();
   const first = t.slice(0, 8) + '01';
   view.innerHTML = `
@@ -1149,6 +1435,14 @@ async function pageReport() {
     const hpp = sum(items.filter((i) => i.type === 'part'), (i) => i.qty * (i.modal || 0));
     const disk = sum(paid, (o) => o.diskon);
     const total = sum(paid, (o) => o.total);
+    const komisiT = sum(paid, (o) => komisiOf(o, mechMap).nilai);
+    const exps = expenses.filter((e) => e.tanggal >= from && e.tanggal <= to);
+    const opex = exps.filter((e) => !NON_OPS.includes(e.kategori));
+    const opexT = sum(opex, (e) => e.jumlah);
+    const labaKotor = total - hpp;
+    const labaBersih = labaKotor - komisiT - opexT;
+    const keluarT = sum(exps, (e) => e.jumlah);
+    const opexCat = [...opex.reduce((m, e) => m.set(e.kategori, (m.get(e.kategori) || 0) + (Number(e.jumlah) || 0)), new Map())].sort((a, b) => b[1] - a[1]);
 
     const group = (arr, keyFn, init) => { const m = new Map(); arr.forEach((x) => { const k = keyFn(x); if (!m.has(k)) m.set(k, init(k)); m.get(k).add(x); }); return [...m.values()]; };
     const perDay = group(paid, (o) => dayKey(o.paidAt), (k) => ({ k, n: 0, t: 0, add(o) { this.n++; this.t += o.total; } }));
@@ -1162,10 +1456,34 @@ async function pageReport() {
       <div class="kpis six">
         ${kpi('Total pendapatan', rp(total), 'cash', `${fmtDate(from)} – ${fmtDate(to)}`, true)}
         ${kpi('Transaksi lunas', num(paid.length), 'wrench', `rata-rata ${rp(paid.length ? total / paid.length : 0)}`)}
-        ${kpi('Pendapatan jasa', rp(jasaT), 'tag')}
-        ${kpi('Penjualan sparepart', rp(partT), 'box', `laba kotor ${rp(partT - hpp)}`)}
-        ${kpi('Diskon diberikan', rp(disk), 'undo')}
-        ${kpi('Laba kotor (jasa + part)', rp(jasaT + partT - hpp - disk), 'chart', 'pendapatan − modal part − diskon')}
+        ${kpi('Laba kotor', rp(labaKotor), 'chart', 'pendapatan − modal sparepart')}
+        ${kpi('Komisi mekanik', rp(komisiT), 'percent')}
+        ${kpi('Biaya operasional', rp(opexT), 'wallet', `${opex.length} catatan pengeluaran`)}
+        ${kpi('Laba bersih', `<span class="${labaBersih < 0 ? 'neg' : 'pos'}">${rp(labaBersih)}</span>`, 'cash', labaBersih < 0 ? 'rugi pada periode ini' : 'setelah komisi & biaya')}
+      </div>
+      <div class="grid-2 top0">
+        <section class="card"><div class="card-head"><h2>Laba Rugi</h2>${isAdmin() ? '<a href="#pengeluaran">Pengeluaran →</a>' : ''}</div>
+          <div class="pl">
+            <div class="pl-row"><span>Pendapatan jasa</span><span>${rp(jasaT)}</span></div>
+            <div class="pl-row"><span>Penjualan sparepart</span><span>${rp(partT)}</span></div>
+            <div class="pl-row minus"><span>Diskon</span><span>− ${rp(disk)}</span></div>
+            <div class="pl-row sub"><span>Total pendapatan</span><span>${rp(total)}</span></div>
+            <div class="pl-row minus"><span>Modal sparepart terjual (HPP)</span><span>− ${rp(hpp)}</span></div>
+            <div class="pl-row sub"><span>Laba kotor</span><span>${rp(labaKotor)}</span></div>
+            <div class="pl-row minus"><span>Komisi mekanik</span><span>− ${rp(komisiT)}</span></div>
+            ${opexCat.map(([k, v]) => `<div class="pl-row minus"><span>${esc(k)}</span><span>− ${rp(v)}</span></div>`).join('') || '<div class="pl-row minus"><span>Biaya operasional</span><span>− Rp 0</span></div>'}
+            <div class="pl-row grand ${labaBersih < 0 ? 'neg' : 'pos'}"><span>Laba bersih</span><span>${rp(labaBersih)}</span></div>
+          </div>
+        </section>
+        <section class="card"><div class="card-head"><h2>Arus Kas</h2></div>
+          <div class="pl">
+            <div class="pl-row"><span>Uang masuk (transaksi lunas)</span><span>${rp(total)}</span></div>
+            ${[...exps.reduce((m, e) => m.set(e.kategori, (m.get(e.kategori) || 0) + (Number(e.jumlah) || 0)), new Map())].sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="pl-row minus"><span>${esc(k)}</span><span>− ${rp(v)}</span></div>`).join('')}
+            <div class="pl-row sub"><span>Total uang keluar</span><span>− ${rp(keluarT)}</span></div>
+            <div class="pl-row grand ${total - keluarT < 0 ? 'neg' : 'pos'}"><span>Arus kas bersih</span><span>${rp(total - keluarT)}</span></div>
+          </div>
+          <p class="muted small">Laba bersih memakai modal sparepart yang <i>terjual</i> dan komisi yang <i>terhitung</i>. Arus kas memakai uang yang benar-benar keluar (termasuk belanja stok & komisi yang sudah dibayar).</p>
+        </section>
       </div>
       <section class="card"><div class="card-head"><h2>Pendapatan Harian</h2></div>
         ${perDay.length ? `<div class="bars">${perDay.map((d) => `<div class="bar-row"><span>${fmtDate(d.k)}</span><div class="bar"><i style="width:${(d.t / maxDay) * 100}%"></i></div><b>${rp(d.t)}</b><small>${d.n} trx</small></div>`).join('')}</div>` : '<p class="muted small">Tidak ada transaksi pada periode ini.</p>'}
@@ -1308,7 +1626,7 @@ async function pageSettings() {
     await db.remove('staff', b.dataset.rmstaff); pageSettings();
   }));
   $('#backup')?.addEventListener('click', async () => {
-    const cols = ['settings', 'staff', 'customers', 'vehicles', 'mechanics', 'services', 'parts', 'orders', 'bookings', 'stockLogs'];
+    const cols = ['settings', 'staff', 'customers', 'vehicles', 'mechanics', 'services', 'parts', 'orders', 'bookings', 'stockLogs', 'expenses', 'receipts'];
     const out = { exportedAt: nowISO(), app: 'AutoSepakat Workshop' };
     for (const c of cols) out[c] = await db.list(c).catch(() => []);
     download(`backup-autosepakat-${today()}.json`, JSON.stringify(out, null, 2), 'application/json', false);
@@ -1319,5 +1637,6 @@ async function pageSettings() {
   });
 }
 
+setupTheme();
 setupPWA();
 start();

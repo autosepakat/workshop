@@ -58,6 +58,16 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // ---- Kwitansi digital ----
+    // Publik hanya bisa membuka 1 kwitansi bila tahu ID acaknya (dari link WA / QR),
+    // tidak bisa melihat daftar kwitansi.
+    match /receipts/{id} {
+      allow get: if true;
+      allow list: if isStaff();
+      allow create, update: if isStaff();
+      allow delete: if isAdmin();
+    }
+
     // ---- Work order ----
     match /orders/{id} {
       allow read, create, update: if isStaff();
@@ -70,6 +80,7 @@ service cloud.firestore {
     match /parts/{id}      { allow read, write: if isStaff(); }
     match /services/{id}   { allow read, write: if isStaff(); }
     match /mechanics/{id}  { allow read, write: if isStaff(); }
+    match /expenses/{id}   { allow read, create, update: if isStaff(); allow delete: if isAdmin(); }
     match /stockLogs/{id}  { allow read, create: if isStaff(); allow update, delete: if isAdmin(); }
   }
 }

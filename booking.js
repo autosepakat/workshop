@@ -2,7 +2,9 @@
 import { db } from './db.js';
 import { esc, today, fmtDate, fmtPlate, waLink, pad } from './util.js';
 import { setupPWA } from './pwa.js';
+import { setupTheme } from './theme.js';
 setupPWA();
+setupTheme();
 
 const $ = (s) => document.querySelector(s);
 const f = $('#bf');

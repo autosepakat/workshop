@@ -125,7 +125,7 @@ function createLocal() {
 
 function seedData() {
   const at = (daysAgo, h = 9, m = 0) => { const t = new Date(); t.setDate(t.getDate() - daysAgo); t.setHours(h, m, 0, 0); return t.toISOString(); };
-  const D = { customers: {}, vehicles: {}, parts: {}, services: {}, mechanics: {}, orders: {}, bookings: {}, settings: {}, staff: {} };
+  const D = { expenses: {}, customers: {}, vehicles: {}, parts: {}, services: {}, mechanics: {}, orders: {}, bookings: {}, settings: {}, staff: {} };
   const put = (c, id, v, created = at(40)) => { D[c][id] = { ...v, createdAt: created, updatedAt: created }; };
 
   put('settings', 'bengkel', {
@@ -134,8 +134,8 @@ function seedData() {
   });
   put('staff', 'demo-admin', { nama: 'Admin Demo', email: 'demo@autosepakat.id', role: 'admin' });
 
-  [['m1', 'Andi Saputra', 'Mesin & Injeksi', '081300000001'], ['m2', 'Budi Santoso', 'Kelistrikan', '081300000002'], ['m3', 'Rizal Fahmi', 'Servis Ringan & CVT', '081300000003']]
-    .forEach(([id, nama, spesialis, hp]) => put('mechanics', id, { nama, spesialis, hp, aktif: true }));
+  [['m1', 'Andi Saputra', 'Mesin & Injeksi', '081300000001', 35, 0], ['m2', 'Budi Santoso', 'Kelistrikan', '081300000002', 30, 5], ['m3', 'Rizal Fahmi', 'Servis Ringan & CVT', '081300000003', 30, 0]]
+    .forEach(([id, nama, spesialis, hp, komisiJasa, komisiPart]) => put('mechanics', id, { nama, spesialis, hp, aktif: true, komisiJasa, komisiPart }));
 
   const svc = [
     ['s1', 'Servis Ringan (Berkala)', 'Servis Berkala', 45000, 45], ['s2', 'Servis Besar / Overhaul Ringan', 'Mesin', 150000, 180],
@@ -206,6 +206,9 @@ function seedData() {
   mk('a11', 'c1', 'v1', 'm1', 'dikerjakan', at(0, 10, 5), [['s5'], ['p5']], { km: 22400, keluhan: 'Getar di putaran bawah, cek CVT & v-belt' });
   mk('a12', 'c4', 'v4', '', 'antri', at(0, 11, 20), [], { km: 49100, keluhan: 'Lampu depan mati, klakson lemah' });
 
+  const dk = (n) => at(n).slice(0, 10);
+  [['e1', 2, 'Listrik & Air', 350000, 'Token listrik'], ['e2', 6, 'Konsumsi', 85000, 'Kopi & air mineral'], ['e3', 8, 'Pembelian Sparepart', 840000, 'Oli MPX2 20 btl'], ['e4', 1, 'Internet & Pulsa', 150000, 'Wifi bulanan']]
+    .forEach(([id, ago, kategori, jumlah, keterangan]) => put('expenses', id, { tanggal: dk(ago), kategori, jumlah, metode: 'Tunai', keterangan, oleh: 'Admin Demo' }));
   const tmr = new Date(); tmr.setDate(tmr.getDate() + 1);
   const tKey = `${tmr.getFullYear()}-${String(tmr.getMonth() + 1).padStart(2, '0')}-${String(tmr.getDate()).padStart(2, '0')}`;
   put('bookings', 'b1', { nama: 'Agus Salim', hp: '081377778888', nopol: 'B 7788 KJL', kendaraan: 'Honda PCX 160', tanggal: tKey, jam: '09:00', keluhan: 'Servis rutin 8.000 km + ganti oli', status: 'baru' }, at(0, 7, 40));

@@ -1,1 +1,53 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Booking Servis Online · AutoSepakat Workshop</title>
+  <meta name="description" content="Booking servis sepeda motor online di AutoSepakat Workshop. Pilih jadwal, datang tanpa antre lama.">
+  <meta name="theme-color" content="#151515">
+  <meta name="copyright" content="Copyright © SRISP 2026">
+  <link rel="icon" href="img/icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body class="public">
+  <header class="pub-head">
+    <img src="img/logo.png" alt="AutoSepakat Workshop">
+    <a href="index.html" class="btn ghost sm">Login staf</a>
+  </header>
 
+  <section class="pub-hero">
+    <div class="speed"></div>
+    <div class="pub-hero-in">
+      <div class="art-kicker">Booking Servis Online</div>
+      <h1>Datang sesuai jadwal,<br><em>tanpa antre lama.</em></h1>
+      <div id="info" class="pub-info"></div>
+    </div>
+  </section>
+
+  <main class="pub-main">
+    <form class="card pub-form" id="bf" novalidate>
+      <h2>Data Booking</h2>
+      <div class="grid-form">
+        <label class="field"><span>Nama lengkap <b class="req">*</b></span><input name="nama" required maxlength="80" autocomplete="name"></label>
+        <label class="field"><span>No. WhatsApp <b class="req">*</b></span><input name="hp" type="tel" required maxlength="16" placeholder="08xxxxxxxxxx" autocomplete="tel"></label>
+        <label class="field"><span>No. polisi <b class="req">*</b></span><input name="nopol" required maxlength="14" placeholder="B 1234 XYZ" class="upper"></label>
+        <label class="field"><span>Motor (merk & tipe)</span><input name="kendaraan" maxlength="60" placeholder="Honda Vario 125"></label>
+        <label class="field"><span>Tanggal <b class="req">*</b></span><input name="tanggal" type="date" required></label>
+        <label class="field"><span>Jam <b class="req">*</b></span><select name="jam" required></select></label>
+        <label class="field full"><span>Keluhan / jenis servis <b class="req">*</b></span><textarea name="keluhan" rows="3" required maxlength="500" placeholder="Contoh: servis rutin + ganti oli, rem depan bunyi"></textarea></label>
+      </div>
+      <div id="err"></div>
+      <button class="btn primary block lg" type="submit">Kirim Booking</button>
+      <p class="muted small center">Kami akan mengonfirmasi jadwal Anda melalui WhatsApp.</p>
+    </form>
+    <div id="done" class="card pub-done hidden"></div>
+  </main>
+
+  <footer class="foot center">Copyright © SRISP 2026 · AutoSepakat Workshop</footer>
+  <script type="module" src="js/booking.js"></script>
+</body>
+</html>

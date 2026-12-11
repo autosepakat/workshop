@@ -1,4 +1,4 @@
-# AutoSepakat Workshop v2.2
+# AutoSepakat Workshop v2.3
 
 Alamat aplikasi: **https://autosepakat.web.id**
 
@@ -65,21 +65,45 @@ Propagasi DNS biasanya beberapa menit sampai 24 jam.
 2. **Authentication › Settings › Authorized domains** → **Add domain** → tambahkan `USERNAME.github.io`.
 3. **Firestore Database** → buat database (lokasi `asia-southeast2` Jakarta) bila belum ada.
 4. **Firestore › Rules** → hapus isinya, tempel seluruh isi file **`firestore.rules`** → **Publish**.
-   (Wajib diulang setiap ada versi baru `firestore.rules` — v2.2 menambah koleksi `expenses`.)
+   (Wajib diulang setiap ada versi baru `firestore.rules` — v2.3 mengubah aturan untuk hak akses per peran & menambah koleksi `partCosts`.)
 
 ## 3. Login
 
 | Siapa | Cara masuk |
 |---|---|
-| **Super Admin** (pemilik) | Tombol **ADMIN** di pojok kanan atas → cukup ketik **kata sandi** akun `autosepakat191126@gmail.com` |
-| **Staf / kasir / admin** | Form **Masuk** di halaman depan dengan email & kata sandi yang dibuat Super Admin |
+| **Management** (pemilik) | Tombol **MANAGEMENT** di pojok kanan atas → cukup ketik **kata sandi** akun `autosepakat191126@gmail.com` |
+| **Admin / Kasir** | Form **Masuk** di halaman depan, akun dibuat di Pengaturan › Staf & Hak Akses |
+| **Mekanik** | Form **Masuk** di halaman depan, akun dibuat di menu **Mekanik › Login** |
 
-Super Admin otomatis punya akses penuh — tidak perlu membuat dokumen apa pun di Firestore.
+### Hak akses per peran
+
+| Fitur | Management | Admin | Kasir | Mekanik |
+|---|:-:|:-:|:-:|:-:|
+| Servis, pembayaran, kwitansi, booking | ✓ | ✓ | ✓ | – |
+| Ubah harga item & diskon, jasa manual | ✓ | ✓ | – | – |
+| Batalkan WO yang sudah dikerjakan | ✓ | ✓ | – | – |
+| Hapus WO lunas | ✓ | – | – | – |
+| Tambah/ubah pelanggan | ✓ | ✓ | ✓ | – |
+| Hapus pelanggan (tanpa riwayat / dengan riwayat) | ✓ / ✓ | ✓ / – | – | – |
+| Lihat sparepart, jasa, mekanik | ✓ | ✓ | lihat saja | – |
+| Ubah/hapus sparepart, jasa, mekanik, tambah stok | ✓ | ✓ | – | – |
+| Harga modal sparepart | ✓ | ✓ | – | – |
+| Laporan pendapatan | ✓ | ✓ | ✓ (tanpa laba) | – |
+| Laba rugi, arus kas, unduh Excel | ✓ | ✓ | – | – |
+| Pengeluaran | semua | semua | catat & lihat milik sendiri | – |
+| Komisi mekanik & slip | ✓ | ✓ | – | milik sendiri |
+| Pengaturan bengkel & staf | ✓ (termasuk Admin) | ✓ (Kasir & Mekanik) | – | – |
+| Pekerjaan, performa, gaji & komisi realtime + PDF | – | – | – | ✓ (milik sendiri) |
+
+Batasan ini dijaga di dua lapis: tampilan aplikasi **dan** Firestore Rules di server (contoh: harga modal disimpan di koleksi `partCosts` yang hanya bisa dibaca Admin/Management).
+Catatan: data persentase komisi & gaji pokok mekanik ikut tersimpan di dokumen mekanik yang bisa dibaca kasir (untuk memilih mekanik), namun tidak ditampilkan di aplikasi kasir.
+
+Management otomatis punya akses penuh — tidak perlu membuat dokumen apa pun di Firestore.
 
 **Menambah staf:** Pengaturan › Staf & Hak Akses › **Buat akun staf** (isi nama, email, kata sandi awal, peran).
-Peran **Admin** = akses penuh (kecuali mengubah Super Admin), **Staf** = operasional harian.
 
-Ganti email Super Admin: ubah `SUPERADMIN_EMAIL` di `firebase-config.js` **dan** email di fungsi `isSuper()` pada `firestore.rules`.
+
+Ganti email Management: ubah `SUPERADMIN_EMAIL` di `firebase-config.js` **dan** email di fungsi `isSuper()` pada `firestore.rules`.
 
 ## 4. Install sebagai aplikasi (PWA)
 
@@ -108,12 +132,12 @@ Aplikasi terbuka layar penuh tanpa bilah browser, punya ikon sendiri, pintasan (
 - **WhatsApp** — kabari motor selesai + rincian biaya, ucapan terima kasih, konfirmasi booking
 - **Booking online** — `booking.html` untuk pelanggan → staf konfirmasi / jadikan work order
 - **Pelanggan & kendaraan**, **Sparepart** (tambah stok tercatat), **Daftar jasa**, **Mekanik**
-- **Laporan** — pendapatan, jasa vs part, laba kotor, harian, kinerja mekanik, metode bayar, terlaris, export CSV
+- **Laporan** — pendapatan, laba rugi, harian, kinerja mekanik, metode bayar, terlaris; **unduh Excel (.xlsx)** 6 sheet berformat tabel rapi
 - **Pengaturan** — profil bengkel, staf & hak akses, ganti kata sandi, cadangan data JSON
 
 ## Struktur data Firestore
 
-`staff`, `settings/bengkel`, `expenses` (pengeluaran), `receipts` (kwitansi, dibuka publik hanya lewat ID acak), `customers`, `vehicles`, `mechanics`, `services`, `parts`, `orders`, `bookings`, `stockLogs`.
+`staff`, `settings/bengkel`, `partCosts` (harga modal), `expenses` (pengeluaran), `receipts` (kwitansi, dibuka publik hanya lewat ID acak), `customers`, `vehicles`, `mechanics`, `services`, `parts`, `orders`, `bookings`, `stockLogs`.
 
 ## Opsional: Firebase Hosting
 `firebase.json` sudah disiapkan (folder publik = root). Dari komputer: `npm i -g firebase-tools && firebase login && firebase deploy`.
@@ -121,3 +145,7 @@ Aplikasi terbuka layar penuh tanpa bilah browser, punya ikon sendiri, pintasan (
 ---
 
 Copyright © SRISP 2026. All rights reserved.
+
+
+## Riwayat versi
+Klik nomor versi di samping copyright (bawah layar) untuk melihat riwayat perubahan.

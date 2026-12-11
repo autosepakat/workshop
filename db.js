@@ -52,6 +52,18 @@ async function createFirebase() {
     async adjustStock(partId, delta) {
       await fs.updateDoc(ref('parts', partId), { stok: fs.increment(delta), updatedAt: now() });
     },
+    async query(c, field, value) {
+      const snap = await fs.getDocs(fs.query(fs.collection(fdb, c), fs.where(field, '==', value)));
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    },
+    // Realtime: memanggil cb setiap ada perubahan data
+    watch(c, field, value, cb, onErr) {
+      const q = field ? fs.query(fs.collection(fdb, c), fs.where(field, '==', value)) : fs.collection(fdb, c);
+      return fs.onSnapshot(q, (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...d.data() }))), (e) => onErr?.(e));
+    },
+    async unset(c, id, fields) {
+      await fs.updateDoc(ref(c, id), Object.fromEntries(fields.map((f) => [f, fs.deleteField()])));
+    },
     onAuth(cb) {
       au.onAuthStateChanged(auth, (u) => cb(u ? { uid: u.uid, email: u.email } : null));
     },
@@ -81,7 +93,7 @@ async function createFirebase() {
 /* =========================================================
    MODE DEMO (localStorage)
    ========================================================= */
-const KEY = 'autosepakat_demo_v1';
+const KEY = 'autosepakat_demo_v3';
 const AUTH_KEY = 'autosepakat_demo_user';
 const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
@@ -109,10 +121,26 @@ function createLocal() {
       persist();
     },
     async remove(c, id) { reload(); delete col(c)[id]; persist(); },
+    async query(c, field, value) { reload(); return Object.entries(col(c)).filter(([, v]) => v[field] === value).map(([id, v]) => ({ id, ...clean(v) })); },
+    watch(c, field, value, cb) {
+      let last = '';
+      const tick = () => {
+        reload();
+        const rows = Object.entries(col(c)).filter(([, v]) => !field || v[field] === value).map(([id, v]) => ({ id, ...clean(v) }));
+        const sig = JSON.stringify(rows);
+        if (sig !== last) { last = sig; cb(rows); }
+      };
+      tick();
+      const h = setInterval(tick, 2000);
+      return () => clearInterval(h);
+    },
+    async unset(c, id, fields) { reload(); const v = col(c)[id]; if (v) { fields.forEach((f) => delete v[f]); persist(); } },
     async adjustStock(id, delta) { reload(); const p = col('parts')[id]; if (p) { p.stok = (Number(p.stok) || 0) + delta; persist(); } },
     onAuth(cb) { authCb = cb; setTimeout(() => cb(getUser()), 250); },
     async login(email) {
-      memUser = { uid: 'demo-admin', email: email || 'demo@autosepakat.id' };
+      const e = (email || 'demo@autosepakat.id').toLowerCase();
+      const uid = e.includes('mekanik') ? 'demo-mek' : e.includes('kasir') ? 'demo-kasir' : 'demo-admin';
+      memUser = { uid, email: e };
       try { sessionStorage.setItem(AUTH_KEY, JSON.stringify(memUser)); } catch {}
       authCb?.(memUser);
     },
@@ -125,7 +153,7 @@ function createLocal() {
 
 function seedData() {
   const at = (daysAgo, h = 9, m = 0) => { const t = new Date(); t.setDate(t.getDate() - daysAgo); t.setHours(h, m, 0, 0); return t.toISOString(); };
-  const D = { expenses: {}, customers: {}, vehicles: {}, parts: {}, services: {}, mechanics: {}, orders: {}, bookings: {}, settings: {}, staff: {} };
+  const D = { partCosts: {}, expenses: {}, customers: {}, vehicles: {}, parts: {}, services: {}, mechanics: {}, orders: {}, bookings: {}, settings: {}, staff: {} };
   const put = (c, id, v, created = at(40)) => { D[c][id] = { ...v, createdAt: created, updatedAt: created }; };
 
   put('settings', 'bengkel', {
@@ -133,9 +161,11 @@ function seedData() {
     jamBuka: 'Senin–Sabtu, 08.00–17.00', catatanNota: 'Garansi jasa servis 7 hari. Simpan nota ini sebagai bukti garansi.',
   });
   put('staff', 'demo-admin', { nama: 'Admin Demo', email: 'demo@autosepakat.id', role: 'admin' });
+  put('staff', 'demo-kasir', { nama: 'Kasir Demo', email: 'kasir@autosepakat.id', role: 'staf' });
+  put('staff', 'demo-mek', { nama: 'Andi Saputra', email: 'mekanik@autosepakat.id', role: 'mekanik', mechanicId: 'm1' });
 
   [['m1', 'Andi Saputra', 'Mesin & Injeksi', '081300000001', 35, 0], ['m2', 'Budi Santoso', 'Kelistrikan', '081300000002', 30, 5], ['m3', 'Rizal Fahmi', 'Servis Ringan & CVT', '081300000003', 30, 0]]
-    .forEach(([id, nama, spesialis, hp, komisiJasa, komisiPart]) => put('mechanics', id, { nama, spesialis, hp, aktif: true, komisiJasa, komisiPart }));
+    .forEach(([id, nama, spesialis, hp, komisiJasa, komisiPart]) => put('mechanics', id, { nama, spesialis, hp, aktif: true, komisiJasa, komisiPart, gajiPokok: 1500000, ...(id === 'm1' ? { loginUid: 'demo-mek', loginEmail: 'mekanik@autosepakat.id' } : {}) }));
 
   const svc = [
     ['s1', 'Servis Ringan (Berkala)', 'Servis Berkala', 45000, 45], ['s2', 'Servis Besar / Overhaul Ringan', 'Mesin', 150000, 180],
@@ -160,7 +190,7 @@ function seedData() {
     ['p11', 'KMP-BLK-BV', 'Kampas Rem Belakang Beat/Vario', 'Rem', 'set', 25000, 40000, 10, 4],
   ];
   prt.forEach(([id, kode, nama, kategori, satuan, hargaBeli, hargaJual, stok, stokMin]) =>
-    put('parts', id, { kode, nama, kategori, satuan, hargaBeli, hargaJual, stok, stokMin }));
+    { put('parts', id, { kode, nama, kategori, satuan, hargaJual, stok, stokMin }); put('partCosts', id, { hargaBeli }); });
 
   [['c1', 'Rudi Hartono', '081211112222', 'Jl. Melati 4'], ['c2', 'Siti Aminah', '085733334444', 'Perum Griya Asri B2'],
    ['c3', 'Dimas Pratama', '081955556666', ''], ['c4', 'Wahyu Setiawan', '087812340000', 'Gg. Kenari 9']]
@@ -209,6 +239,7 @@ function seedData() {
   const dk = (n) => at(n).slice(0, 10);
   [['e1', 2, 'Listrik & Air', 350000, 'Token listrik'], ['e2', 6, 'Konsumsi', 85000, 'Kopi & air mineral'], ['e3', 8, 'Pembelian Sparepart', 840000, 'Oli MPX2 20 btl'], ['e4', 1, 'Internet & Pulsa', 150000, 'Wifi bulanan']]
     .forEach(([id, ago, kategori, jumlah, keterangan]) => put('expenses', id, { tanggal: dk(ago), kategori, jumlah, metode: 'Tunai', keterangan, oleh: 'Admin Demo' }));
+  put('expenses', 'e5', { tanggal: dk(3), kategori: 'Komisi Mekanik', jumlah: 40000, metode: 'Transfer', keterangan: 'Kasbon komisi Andi', mechanicId: 'm1', mechanicNama: 'Andi Saputra', periodeFrom: dk(0).slice(0, 8) + '01', periodeTo: dk(0), oleh: 'Admin Demo' });
   const tmr = new Date(); tmr.setDate(tmr.getDate() + 1);
   const tKey = `${tmr.getFullYear()}-${String(tmr.getMonth() + 1).padStart(2, '0')}-${String(tmr.getDate()).padStart(2, '0')}`;
   put('bookings', 'b1', { nama: 'Agus Salim', hp: '081377778888', nopol: 'B 7788 KJL', kendaraan: 'Honda PCX 160', tanggal: tKey, jam: '09:00', keluhan: 'Servis rutin 8.000 km + ganti oli', status: 'baru' }, at(0, 7, 40));

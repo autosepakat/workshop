@@ -5,6 +5,9 @@ import { SUPERADMIN_EMAIL } from './firebase-config.js';
 import { setupPWA, canInstall } from './pwa.js';
 import { setupTheme } from './theme.js';
 import { loadLibs, buildReceipt, receiptPDF, receiptUrl, receiptFileName, genToken } from './receipt.js';
+import { VERSION, CHANGELOG } from './version.js';
+import { buildXlsx } from './xlsx.js';
+import { mechanicReportPDF } from './pdfreport.js';
 import {
   esc, rp, num, sum, pad, dayKey, today, addDays, fmtDate, fmtDT, toLocalInput, timeAgo,
   normPlate, fmtPlate, normHp, waLink, toCSV, download, icon,
@@ -16,9 +19,13 @@ const view = $('#view');
 const nowISO = () => new Date().toISOString();
 
 const S = { user: null, staff: null, settings: {}, prefill: null, orderTab: 'aktif' };
+// Peran: superadmin (ditampilkan "Management"), admin, staf (Kasir), mekanik
 const isSuper = () => S.staff?.role === 'superadmin';
 const isAdmin = () => ['admin', 'superadmin'].includes(S.staff?.role);
-const roleLabel = (r) => ({ superadmin: 'Super Admin', admin: 'Admin' }[r] || 'Staf');
+const isKasir = () => S.staff?.role === 'staf';
+const isMekanik = () => S.staff?.role === 'mekanik';
+const roleLabel = (r) => ({ superadmin: 'Management', admin: 'Admin', staf: 'Kasir', mekanik: 'Mekanik' }[r] || 'Kasir');
+const showName = (n) => (/^super ?admin$/i.test(String(n || '').trim()) ? 'Management' : n);
 const SUPER = (SUPERADMIN_EMAIL || '').toLowerCase();
 const DEFAULT_SETTINGS = {
   nama: 'AutoSepakat Workshop', alamat: '', hp: '', jamBuka: 'Senin–Sabtu, 08.00–17.00',
@@ -54,6 +61,12 @@ const NAV = [
   ['pengeluaran', 'Pengeluaran', 'wallet'],
   ['komisi', 'Komisi Mekanik', 'percent', 'admin'],
   ['pengaturan', 'Pengaturan', 'sliders'],
+];
+const NAV_MEK = [
+  ['saya', 'Beranda', 'dashboard'],
+  ['pekerjaan', 'Pekerjaan Saya', 'wrench'],
+  ['penghasilan', 'Gaji & Komisi', 'wallet'],
+  ['akun', 'Akun Saya', 'user'],
 ];
 
 /* =========================================================
@@ -160,6 +173,17 @@ function setBadge(route, n) {
   if (b) { b.textContent = n; b.hidden = !n; }
 }
 
+// Riwayat versi (tombol di samping copyright)
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('[data-changelog]')) return;
+  modal({
+    title: 'Riwayat Versi', hideSubmit: true,
+    body: `<div class="changelog">${CHANGELOG.map((c, i) => `<section class="${i === 0 ? 'now' : ''}"><div class="cl-head"><b>v${c.v}</b><span>${esc(c.d)}</span>${i === 0 ? '<em>Terbaru</em>' : ''}</div>
+      <ul>${c.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></section>`).join('')}</div><p class="muted small center">Copyright © SRISP 2026</p>`,
+  });
+});
+$$('[data-ver]').forEach((el) => (el.textContent = 'v' + VERSION));
+
 // Klik baris tabel → buka detail
 document.addEventListener('click', (e) => {
   const tr = e.target.closest('tr[data-href]');
@@ -208,9 +232,9 @@ function loginError(err) {
 $('#adminBtn').addEventListener('click', () => {
   const masked = SUPER.replace(/^(.{4}).*(@.*)$/, '$1••••••$2');
   modal({
-    title: 'Login Super Admin', submit: 'Masuk sebagai Admin',
-    body: `<div class="admin-head">${icon('shield')}<div><b>Akses Pemilik Bengkel</b><small>${esc(masked)}</small></div></div>
-      <label class="field"><span>Kata sandi admin</span><div class="pw-wrap"><input type="password" name="password" required autocomplete="current-password"><button type="button" class="pw-eye" tabindex="-1">${icon('eye')}</button></div></label>
+    title: 'Login Management', submit: 'Masuk',
+    body: `<div class="admin-head">${icon('shield')}<div><b>Akses Management</b><small>${esc(masked)}</small></div></div>
+      <label class="field"><span>Kata sandi management</span><div class="pw-wrap"><input type="password" name="password" required autocomplete="current-password"><button type="button" class="pw-eye" tabindex="-1">${icon('eye')}</button></div></label>
       <div id="adminMsg"></div>`,
     onOpen(form) { bindEye(form); },
     onSubmit: async (d, form) => {
@@ -233,7 +257,8 @@ $('#forgotBtn').addEventListener('click', async () => {
 function showApp() {
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
-  $('#nav').innerHTML = NAV.filter((n) => n[3] !== 'admin' || isAdmin()).map(([r, l, ic]) => `<a href="#${r}" data-r="${r}">${icon(ic)}<span>${l}</span><b class="badge" hidden></b></a>`).join('');
+  const nav = isMekanik() ? NAV_MEK : NAV.filter((n) => n[3] !== 'admin' || isAdmin()).map((n) => (n[0] === 'pengaturan' && !isAdmin() ? ['pengaturan', 'Akun Saya', 'user'] : n));
+  $('#nav').innerHTML = nav.map(([r, l, ic]) => `<a href="#${r}" data-r="${r}">${icon(ic)}<span>${l}</span><b class="badge" hidden></b></a>`).join('');
   const nm = S.staff?.nama || S.user.email;
   $('#userBox').innerHTML = `<div class="avatar">${esc(nm.charAt(0).toUpperCase())}</div>
     <div class="who"><b>${esc(nm)}</b><small>${roleLabel(S.staff?.role)}</small></div>
@@ -241,7 +266,7 @@ function showApp() {
     <button class="icon-btn light" id="logoutBtn" title="Keluar">${icon('logout')}</button>`;
   const ib = $('#sideInstall'); if (ib) ib.hidden = !canInstall();
   $('#logoutBtn').onclick = async () => { if (await confirmBox('Keluar dari aplikasi?', 'Keluar')) db.logout(); };
-  refreshBadges();
+  if (!isMekanik()) refreshBadges();
 }
 
 async function refreshBadges() {
@@ -268,10 +293,11 @@ async function start() {
     S.user = user;
     if (!user) { S.staff = null; return showLogin(); }
     if (SUPER && (user.email || '').toLowerCase() === SUPER) {
-      S.staff = { id: user.uid, nama: 'Super Admin', email: user.email, role: 'superadmin' };
-      db.set('staff', user.uid, { nama: 'Super Admin', email: user.email, role: 'superadmin' }).catch(() => {});
+      S.staff = { id: user.uid, nama: 'Management', email: user.email, role: 'superadmin' };
+      db.set('staff', user.uid, { nama: 'Management', email: user.email, role: 'superadmin' }).catch(() => {});
     } else {
       try { S.staff = await db.get('staff', user.uid); } catch { S.staff = null; }
+      if (S.staff) S.staff.nama = showName(S.staff.nama);
     }
     if (!S.staff) return showLogin({ notStaff: user });
     try { S.settings = { ...DEFAULT_SETTINGS, ...((await db.get('settings', 'bengkel')) || {}) }; }
@@ -302,10 +328,14 @@ const routes = {
 };
 const navOf = { order: 'servis', 'servis-baru': 'servis' };
 
+const routesMek = { saya: pageMekHome, pekerjaan: pageMekJobs, penghasilan: pageMekPay, akun: pageMekAccount };
 async function router() {
-  const [r, param] = (location.hash.slice(1) || 'dashboard').split('/');
-  const fn = routes[r] || routes.dashboard;
-  const active = navOf[r] || (routes[r] ? r : 'dashboard');
+  S.unsub?.(); S.unsub = null;
+  const table = isMekanik() ? routesMek : routes;
+  const home = isMekanik() ? 'saya' : 'dashboard';
+  const [r, param] = (location.hash.slice(1) || home).split('/');
+  const fn = table[r] || table[home];
+  const active = navOf[r] || (table[r] ? r : home);
   $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.r === active));
   closeDrawer();
   $('#topActions').innerHTML = '';
@@ -578,7 +608,7 @@ async function pageOrder(id) {
     ${o.items.map((it, i) => `<tr>
       <td data-label="Item"><span class="tag ${it.type}">${it.type === 'jasa' ? 'Jasa' : 'Part'}</span> ${esc(it.nama)}${it.kode ? `<div class="muted small">${esc(it.kode)}</div>` : ''}</td>
       <td class="r" data-label="Qty">${editable ? `<input type="number" min="1" step="1" value="${it.qty}" data-qty="${i}" class="inp-sm r">` : num(it.qty)}</td>
-      <td class="r" data-label="Harga">${editable ? `<input type="number" min="0" step="500" value="${it.harga}" data-price="${i}" class="inp-md r">` : rp(it.harga)}</td>
+      <td class="r" data-label="Harga">${editable && isAdmin() ? `<input type="number" min="0" step="500" value="${it.harga}" data-price="${i}" class="inp-md r">` : rp(it.harga)}</td>
       <td class="r" data-label="Jumlah"><b>${rp(it.qty * it.harga)}</b></td>
       ${editable ? `<td class="r" data-label=""><button class="icon-btn" data-rm="${i}" title="Hapus">${icon('trash')}</button></td>` : ''}
     </tr>`).join('')}</tbody></table></div>`;
@@ -588,9 +618,9 @@ async function pageOrder(id) {
     const a = (act, label, ic, cls = '') => `<button class="btn ${cls}" data-act="${act}">${icon(ic)}${label}</button>`;
     switch (o.status) {
       case 'antri': return a('start', 'Mulai Kerjakan', 'play', 'dark') + a('cancel', 'Batalkan WO', 'x', 'ghost danger') + (isAdmin() ? a('delete', 'Hapus WO', 'trash', 'ghost danger') : '');
-      case 'dikerjakan': return a('finish', 'Tandai Selesai', 'check', 'ok') + a('print', 'Cetak Estimasi', 'printer') + a('cancel', 'Batalkan WO', 'x', 'ghost danger');
+      case 'dikerjakan': return a('finish', 'Tandai Selesai', 'check', 'ok') + a('print', 'Cetak Estimasi', 'printer') + (isAdmin() ? a('cancel', 'Batalkan WO', 'x', 'ghost danger') : '');
       case 'selesai': return a('pay', 'Terima Pembayaran', 'cash', 'primary') + (o.hp ? a('wa', 'Kabari Pelanggan (WA)', 'chat', 'wa') : '') + a('print', 'Cetak Tagihan', 'printer') + a('reopen', 'Buka Kembali', 'undo', 'ghost');
-      case 'lunas': return a('receipt', 'Kwitansi PDF & WhatsApp', 'receipt', 'primary') + a('print', 'Cetak Nota', 'printer') + (isAdmin() ? a('unpay', 'Batalkan Pembayaran', 'undo', 'ghost danger') : '');
+      case 'lunas': return a('receipt', 'Kwitansi PDF & WhatsApp', 'receipt', 'primary') + a('print', 'Cetak Nota', 'printer') + (isAdmin() ? a('unpay', 'Batalkan Pembayaran', 'undo', 'ghost danger') : '') + (isSuper() ? a('delete', 'Hapus WO (Management)', 'trash', 'ghost danger') : '');
       case 'batal': return a('reactivate', 'Aktifkan Lagi', 'undo', 'dark') + (isAdmin() ? a('delete', 'Hapus WO', 'trash', 'ghost danger') : '');
       default: return '';
     }
@@ -635,11 +665,11 @@ async function pageOrder(id) {
           <div class="totals">
             <div class="row"><span>Jasa</span><span>${rp(jasaT)}</span></div>
             <div class="row"><span>Sparepart</span><span>${rp(partT)}</span></div>
-            <div class="row"><span>Diskon</span>${closed ? `<span>− ${rp(o.diskon)}</span>` : `<input id="diskon" type="number" min="0" step="1000" value="${Number(o.diskon) || 0}" class="inp-md r">`}</div>
+            <div class="row"><span>Diskon</span>${closed || !isAdmin() ? `<span>− ${rp(o.diskon)}</span>` : `<input id="diskon" type="number" min="0" step="1000" value="${Number(o.diskon) || 0}" class="inp-md r">`}</div>
             <div class="row grand"><span>Total</span><span>${rp(total)}</span></div>
             ${o.status === 'lunas' ? `<div class="row"><span>Dibayar (${esc(o.metodeBayar)})</span><span>${rp(o.dibayar)}</span></div>
               <div class="row"><span>Kembali</span><span>${rp(o.kembali)}</span></div>
-              <div class="muted small">Lunas ${fmtDT(o.paidAt)}${o.kasir ? ' · kasir ' + esc(o.kasir) : ''}</div>` : ''}
+              <div class="muted small">Lunas ${fmtDT(o.paidAt)}${o.kasir ? ' · kasir ' + esc(showName(o.kasir)) : ''}</div>` : ''}
           </div>
         </section>
         <section class="card"><h2>Tindakan</h2><div class="actions-stack">${actionsHTML()}</div></section>
@@ -691,7 +721,7 @@ async function pageOrder(id) {
       else if (a === 'wa') { window.open(waLink(o.hp, waMessage(o)), '_blank', 'noopener'); }
       else if (a === 'delete') {
         if (!(await confirmBox(`Hapus permanen ${o.no}? Tindakan ini tidak bisa dibatalkan.`, 'Hapus', true))) return draw();
-        await restore(); await db.remove('orders', id); toast('Work order dihapus'); refreshBadges(); location.hash = '#servis'; return;
+        await restore(); if (o.receiptId) await db.remove('receipts', o.receiptId).catch(() => {}); await db.remove('orders', id); toast('Work order dihapus'); refreshBadges(); location.hash = '#servis'; return;
       }
       draw();
     } catch (e) { toast(e.message, 'err'); draw(); }
@@ -702,11 +732,11 @@ async function pageOrder(id) {
     modal({
       title: 'Tambah Jasa', submit: 'Tambahkan',
       body: `<div class="grid-form">
-        <label class="field full"><span>Pilih dari daftar jasa</span><select name="refId"><option value="">— Jasa lain (isi manual) —</option>
+        <label class="field full"><span>Pilih dari daftar jasa</span><select name="refId" ${isAdmin() ? '' : 'required'}><option value="">${isAdmin() ? '— Jasa lain (isi manual) —' : '— Pilih jasa —'}</option>
           ${list.map((j) => `<option value="${j.id}">${esc(j.nama)} — ${rp(j.harga)}</option>`).join('')}</select></label>
-        ${field({ name: 'nama', label: 'Nama jasa', required: true, full: true })}
+        ${field({ name: 'nama', label: 'Nama jasa', required: true, full: true, attrs: isAdmin() ? '' : 'readonly' })}
         ${field({ name: 'qty', label: 'Qty', type: 'number', min: 1 }, 1)}
-        ${field({ name: 'harga', label: 'Harga (Rp)', type: 'number', step: 500, required: true })}
+        ${field({ name: 'harga', label: 'Harga (Rp)', type: 'number', step: 500, required: true, attrs: isAdmin() ? '' : 'readonly' })}
       </div>`,
       onOpen(form) {
         form.refId.onchange = () => { const j = jasa.find((x) => x.id === form.refId.value); if (j) { form.nama.value = j.nama; form.harga.value = j.harga; } };
@@ -726,7 +756,7 @@ async function pageOrder(id) {
       title: 'Tambah Sparepart', submit: 'Tambahkan',
       body: `<label class="field full"><span>Cari sparepart</span><input type="search" id="pq" placeholder="Ketik nama, kode, atau kategori…"></label>
         <label class="field full"><span>Sparepart <b class="req">*</b></span><select name="refId" required size="7" class="listbox">${opts()}</select></label>
-        <div class="grid-form">${field({ name: 'qty', label: 'Qty', type: 'number', min: 1 }, 1)}${field({ name: 'harga', label: 'Harga satuan (Rp)', type: 'number', step: 500, required: true })}</div>
+        <div class="grid-form">${field({ name: 'qty', label: 'Qty', type: 'number', min: 1 }, 1)}${field({ name: 'harga', label: 'Harga satuan (Rp)', type: 'number', step: 500, required: true, attrs: isAdmin() ? '' : 'readonly' })}</div>
         <div class="hint" id="stokInfo"></div>`,
       onOpen(form) {
         const info = () => {
@@ -746,7 +776,7 @@ async function pageOrder(id) {
         if (!p) { toast('Pilih sparepart', 'err'); return false; }
         const ex = o.items.find((i) => i.type === 'part' && i.refId === p.id && i.harga === d.harga);
         if (ex) ex.qty += Math.max(1, d.qty || 1);
-        else o.items.push({ type: 'part', refId: p.id, kode: p.kode || '', nama: p.nama, qty: Math.max(1, d.qty || 1), harga: d.harga, modal: Number(p.hargaBeli) || 0 });
+        else o.items.push({ type: 'part', refId: p.id, kode: p.kode || '', nama: p.nama, qty: Math.max(1, d.qty || 1), harga: d.harga });
         await persistItems(); draw(); toast('Sparepart ditambahkan');
       },
     });
@@ -1023,7 +1053,7 @@ async function pageCustomer(id) {
         <div class="card-head"><h2>Data Pelanggan</h2><div class="btn-row">
           <button class="btn sm" id="edC">${icon('edit')}Ubah</button>
           ${c.hp ? `<a class="btn sm wa" href="${waLink(c.hp)}" target="_blank" rel="noopener">${icon('chat')}WA</a>` : ''}
-          <button class="icon-btn" id="delC" title="Hapus">${icon('trash')}</button></div></div>
+          ${isAdmin() ? `<button class="icon-btn" id="delC" title="Hapus">${icon('trash')}</button>` : ''}</div></div>
         <dl class="info-list"><dt>Nama</dt><dd>${esc(c.nama)}</dd><dt>No. HP</dt><dd>${esc(c.hp || '-')}</dd><dt>Alamat</dt><dd>${esc(c.alamat || '-')}</dd>
           <dt>Total servis</dt><dd>${oo.filter((o) => o.status !== 'batal').length} kali · ${rp(sum(oo.filter((o) => o.status === 'lunas'), (o) => o.total))}</dd></dl>
       </section>
@@ -1040,17 +1070,17 @@ async function pageCustomer(id) {
     <section class="card">
       <div class="card-head"><h2>Kendaraan</h2><button class="btn sm" id="addV">${icon('plus')}Kendaraan</button></div>
       ${vv.length ? `<div class="veh-list">${vv.map((v) => `<div class="veh">${plate(v.nopol)}<div><b>${esc(`${v.merk || ''} ${v.tipe || ''}`.trim() || '-')}</b><small>${[v.tahun, v.warna, v.kmTerakhir ? num(v.kmTerakhir) + ' km' : ''].filter(Boolean).map(esc).join(' · ')}</small></div>
-        <div class="btn-row"><button class="icon-btn" data-ev="${v.id}" title="Ubah">${icon('edit')}</button><button class="icon-btn" data-dv="${v.id}" title="Hapus">${icon('trash')}</button></div></div>`).join('')}</div>` : '<p class="muted small">Belum ada kendaraan.</p>'}
+        <div class="btn-row"><button class="icon-btn" data-ev="${v.id}" title="Ubah">${icon('edit')}</button>${isAdmin() ? `<button class="icon-btn" data-dv="${v.id}" title="Hapus">${icon('trash')}</button>` : ''}</div></div>`).join('')}</div>` : '<p class="muted small">Belum ada kendaraan.</p>'}
     </section>
   </div>`;
 
   $('#edC').onclick = () => modal({ title: 'Ubah Pelanggan', body: fieldsHTML(CUSTOMER_FIELDS, c), onSubmit: async (d) => { await db.update('customers', id, d); toast('Tersimpan'); pageCustomer(id); } });
-  $('#delC').onclick = async () => {
-    if (oo.length) return toast('Pelanggan memiliki riwayat servis dan tidak dapat dihapus.', 'err');
-    if (!(await confirmBox(`Hapus pelanggan ${c.nama} beserta kendaraannya?`, 'Hapus', true))) return;
+  $('#delC') && ($('#delC').onclick = async () => {
+    if (oo.length && !isSuper()) return toast('Pelanggan memiliki riwayat servis. Hanya Management yang dapat menghapusnya.', 'err');
+    if (!(await confirmBox(`Hapus pelanggan ${c.nama} beserta kendaraannya?${oo.length ? ' Riwayat servis tetap tersimpan.' : ''}`, 'Hapus', true))) return;
     for (const v of vv) await db.remove('vehicles', v.id);
     await db.remove('customers', id); toast('Pelanggan dihapus'); location.hash = '#pelanggan';
-  };
+  });
   const vForm = (v) => modal({
     title: v ? 'Ubah Kendaraan' : 'Tambah Kendaraan', body: fieldsHTML(VEHICLE_FIELDS, v || {}),
     onSubmit: async (d) => {
@@ -1074,9 +1104,12 @@ async function pageCustomer(id) {
    CRUD GENERIK (Sparepart, Jasa, Mekanik)
    ========================================================= */
 async function crudPage(cfg) {
-  const { col, title, newLabel, fields, columns, searchKeys, sortKey = 'nama', tools = '', actions = [], filter } = cfg;
-  setTitle(title, `<button class="btn primary" id="btnAdd">${icon('plus')}<span>${newLabel}</span></button>`);
-  const rows = await db.list(col);
+  const { col, title, newLabel, fields, searchKeys, sortKey = 'nama', tools = '', filter } = cfg;
+  const canEdit = cfg.canEdit ?? isAdmin();
+  const actions = canEdit ? (cfg.actions || []) : [];
+  const columns = cfg.columns.filter((c) => !c.adminOnly || isAdmin());
+  setTitle(title, canEdit ? `<button class="btn primary" id="btnAdd">${icon('plus')}<span>${newLabel}</span></button>` : '<span class="ro-badge">Hanya lihat</span>');
+  const rows = cfg.load ? await cfg.load() : await db.list(col);
   view.innerHTML = `${cfg.header || ''}<div class="toolbar"><div class="search">${icon('search')}<input id="q" type="search" placeholder="Cari…"></div>${tools}</div><div class="card flush" id="list"></div>`;
 
   const draw = () => {
@@ -1084,7 +1117,7 @@ async function crudPage(cfg) {
     const f = rows.filter((r) => !q || searchKeys.some((k) => String(r[k] ?? '').toLowerCase().includes(q)))
       .filter(filter || (() => true))
       .sort((a, b) => String(a[sortKey] ?? '').localeCompare(String(b[sortKey] ?? '')));
-    const cols = [...columns, {
+    const cols = !canEdit ? columns : [...columns, {
       label: '', cls: 'r nowrap', render: (r) => actions.map((a) => `<button class="btn sm" data-act="${a.key}" data-id="${r.id}">${icon(a.icon)}${a.label}</button>`).join(' ')
         + ` <button class="icon-btn" data-edit="${r.id}" title="Ubah">${icon('edit')}</button><button class="icon-btn" data-del="${r.id}" title="Hapus">${icon('trash')}</button>`,
     }];
@@ -1094,12 +1127,13 @@ async function crudPage(cfg) {
     title: (row ? 'Ubah ' : 'Tambah ') + newLabel, body: fieldsHTML(fields, row || {}),
     onSubmit: async (d) => {
       if (cfg.beforeSave) d = cfg.beforeSave(d, row);
-      if (row) { await db.update(col, row.id, d); Object.assign(row, d); }
+      if (cfg.save) { const id = await cfg.save(d, row); if (row) Object.assign(row, d); else rows.push({ id, ...d }); }
+      else if (row) { await db.update(col, row.id, d); Object.assign(row, d); }
       else { const id = await db.add(col, d); rows.push({ id, ...d }); }
       draw(); toast('Tersimpan');
     },
   });
-  $('#btnAdd').onclick = () => openForm();
+  $('#btnAdd') && ($('#btnAdd').onclick = () => openForm());
   $('#q').oninput = draw;
   $$('.toolbar [data-redraw]').forEach((el) => (el.onchange = draw));
   $('#list').onclick = async (e) => {
@@ -1110,7 +1144,7 @@ async function crudPage(cfg) {
     if (b.dataset.edit) openForm(row);
     else if (b.dataset.del) {
       if (!(await confirmBox(`Hapus "${row.nama}"?`, 'Hapus', true))) return;
-      await db.remove(col, row.id); rows.splice(rows.indexOf(row), 1); draw(); toast('Dihapus');
+      await db.remove(col, row.id); if (cfg.afterRemove) await cfg.afterRemove(row); rows.splice(rows.indexOf(row), 1); draw(); toast('Dihapus');
     } else actions.find((a) => a.key === b.dataset.act)?.run(row, draw);
   };
   draw();
@@ -1118,9 +1152,35 @@ async function crudPage(cfg) {
 
 const isLow = (p) => (Number(p.stok) || 0) <= (Number(p.stokMin) || 0);
 
+// Harga modal disimpan di koleksi partCosts (hanya Admin/Management yang bisa membaca)
+async function loadCosts() {
+  if (!isAdmin()) return {};
+  const list = await db.list('partCosts').catch(() => []);
+  return Object.fromEntries(list.map((c) => [c.id, Number(c.hargaBeli) || 0]));
+}
 function pageParts() {
   return crudPage({
     col: 'parts', title: 'Sparepart', newLabel: 'Sparepart',
+    load: async () => {
+      const [rows, costs] = await Promise.all([db.list('parts'), loadCosts()]);
+      if (isAdmin()) {
+        // migrasi data lama: pindahkan hargaBeli dari dokumen parts ke partCosts
+        for (const p of rows.filter((x) => x.hargaBeli !== undefined)) {
+          if (costs[p.id] === undefined) { await db.set('partCosts', p.id, { hargaBeli: Number(p.hargaBeli) || 0 }); costs[p.id] = Number(p.hargaBeli) || 0; }
+          await db.unset('parts', p.id, ['hargaBeli']).catch(() => {});
+        }
+        rows.forEach((p) => (p.hargaBeli = costs[p.id] ?? 0));
+      } else rows.forEach((p) => delete p.hargaBeli);
+      return rows;
+    },
+    save: async (d, row) => {
+      const { hargaBeli, ...rest } = d;
+      let id = row?.id;
+      if (row) await db.update('parts', id, rest); else id = await db.add('parts', rest);
+      await db.set('partCosts', id, { hargaBeli: Number(hargaBeli) || 0 });
+      return id;
+    },
+    afterRemove: (row) => db.remove('partCosts', row.id).catch(() => {}),
     searchKeys: ['nama', 'kode', 'kategori'],
     tools: `<label class="check"><input type="checkbox" id="lowOnly" data-redraw> Stok menipis saja</label>`,
     filter: (p) => !$('#lowOnly')?.checked || isLow(p),
@@ -1139,14 +1199,14 @@ function pageParts() {
       { label: 'Sparepart', render: (p) => `<b>${esc(p.nama)}</b><div class="muted small">${esc(p.kode || '')}${p.lokasi ? ' · ' + esc(p.lokasi) : ''}</div>` },
       { label: 'Kategori', render: (p) => `<span class="tag">${esc(p.kategori || '-')}</span>` },
       { label: 'Stok', cls: 'r', render: (p) => `<span class="${isLow(p) ? 'low' : ''}">${num(p.stok)} ${esc(p.satuan || '')}</span>${isLow(p) ? `<div class="small low">min ${num(p.stokMin)}</div>` : ''}` },
-      { label: 'Modal', cls: 'r', render: (p) => rp(p.hargaBeli) },
+      { label: 'Modal', cls: 'r', adminOnly: true, render: (p) => rp(p.hargaBeli) },
       { label: 'Harga jual', cls: 'r', render: (p) => `<b>${rp(p.hargaJual)}</b>` },
     ],
     actions: [{
       key: 'restock', label: 'Stok', icon: 'plus',
       run: (p, draw) => modal({
         title: 'Tambah Stok — ' + p.nama, submit: 'Tambah stok',
-        body: `<p class="muted small">Stok saat ini: <b>${num(p.stok)} ${esc(p.satuan || '')}</b></p>${fieldsHTML([
+        body: `<p class="muted small">Stok saat ini: <b>${num(p.stok)} ${esc(p.satuan || '')}</b> · modal sekarang ${rp(p.hargaBeli)}</p>${fieldsHTML([
           { name: 'qty', label: 'Jumlah masuk', type: 'number', min: 1, required: true },
           { name: 'hargaBeli', label: 'Harga beli baru (opsional)', type: 'number', step: 500, help: 'Kosongkan / 0 jika tidak berubah' },
           { name: 'supplier', label: 'Supplier / keterangan', full: true },
@@ -1154,10 +1214,10 @@ function pageParts() {
         ])}`,
         onSubmit: async (d) => {
           await db.adjustStock(p.id, d.qty);
-          if (d.hargaBeli > 0) { await db.update('parts', p.id, { hargaBeli: d.hargaBeli }); p.hargaBeli = d.hargaBeli; }
+          if (d.hargaBeli > 0) { await db.set('partCosts', p.id, { hargaBeli: d.hargaBeli }); p.hargaBeli = d.hargaBeli; }
           await db.add('stockLogs', { partId: p.id, nama: p.nama, qty: d.qty, hargaBeli: d.hargaBeli || p.hargaBeli || 0, supplier: d.supplier, oleh: S.staff?.nama || '' });
           const biaya = d.qty * (d.hargaBeli || Number(p.hargaBeli) || 0);
-          if (d.catat && biaya > 0) await db.add('expenses', { tanggal: today(), kategori: 'Pembelian Sparepart', jumlah: biaya, metode: 'Tunai', keterangan: `Stok ${p.nama} +${d.qty}${d.supplier ? ' — ' + d.supplier : ''}`, partId: p.id, oleh: S.staff?.nama || '' });
+          if (d.catat && biaya > 0) await db.add('expenses', { olehUid: S.user.uid, tanggal: today(), kategori: 'Pembelian Sparepart', jumlah: biaya, metode: 'Tunai', keterangan: `Stok ${p.nama} +${d.qty}${d.supplier ? ' — ' + d.supplier : ''}`, partId: p.id, oleh: S.staff?.nama || '' });
           p.stok = (Number(p.stok) || 0) + d.qty; draw(); toast(`Stok ${p.nama} +${d.qty}${d.catat && biaya > 0 ? ' · pengeluaran ' + rp(biaya) + ' dicatat' : ''}`);
         },
       }),
@@ -1194,13 +1254,51 @@ function pageMechanics() {
       { name: 'spesialis', label: 'Keahlian', placeholder: 'Mesin, CVT, kelistrikan…' },
       { name: 'komisiJasa', label: 'Komisi dari jasa (%)', type: 'number', step: 0.5, default: 30, attrs: 'max="100"', help: 'Persentase dari nilai jasa yang dikerjakan' },
       { name: 'komisiPart', label: 'Komisi dari sparepart (%)', type: 'number', step: 0.5, default: 0, attrs: 'max="100"', help: 'Isi 0 jika tidak ada' },
+      { name: 'gajiPokok', label: 'Gaji pokok per bulan (Rp)', type: 'number', step: 50000, default: 0 },
       { name: 'aktif', label: 'Aktif (bisa dipilih di work order)', type: 'checkbox', default: true, full: true },
     ],
+    actions: [{
+      key: 'login', label: 'Login', icon: 'shield',
+      run: (m, draw) => {
+        if (m.loginUid) {
+          return modal({
+            title: 'Login Mekanik — ' + m.nama, submit: 'Cabut akses login', danger: true,
+            body: `<p>Akun <b>${esc(m.loginEmail || '')}</b> aktif. Mekanik dapat melihat pekerjaan, performa, gaji & komisinya sendiri.</p><p class="muted small">Mencabut akses langsung memblokir akun ini membaca data. Untuk mengganti kata sandi, minta mekanik memakai "Lupa kata sandi" di halaman login.</p>`,
+            onSubmit: async () => {
+              await db.remove('staff', m.loginUid).catch(() => {});
+              await db.update('mechanics', m.id, { loginUid: '', loginEmail: '' });
+              m.loginUid = ''; m.loginEmail = ''; draw(); toast('Akses login dicabut');
+            },
+          });
+        }
+        modal({
+          title: 'Buat Login Mekanik — ' + m.nama, submit: 'Buat login',
+          body: `<p class="muted small">Mekanik masuk lewat halaman depan memakai email & kata sandi ini, lalu hanya melihat data miliknya sendiri.</p>` + fieldsHTML([
+            { name: 'email', label: 'Email login', type: 'email', required: true, full: true },
+            { name: 'password', label: 'Kata sandi awal (min. 6 karakter)', required: true, full: true, attrs: 'minlength="6" autocomplete="new-password"' },
+          ]),
+          onSubmit: async (d) => {
+            try {
+              const uid = await db.createUser(d.email, d.password);
+              await db.set('staff', uid, { nama: m.nama, email: d.email, role: 'mekanik', mechanicId: m.id });
+              await db.update('mechanics', m.id, { loginUid: uid, loginEmail: d.email });
+              m.loginUid = uid; m.loginEmail = d.email; draw();
+              toast('Login mekanik dibuat: ' + d.email);
+            } catch (err) {
+              if (/email-already-in-use/.test(err.code || err.message)) { toast('Email sudah dipakai akun lain.', 'err'); return false; }
+              throw err;
+            }
+          },
+        });
+      },
+    }],
     columns: [
       { label: 'Nama', render: (m) => `<b>${esc(m.nama)}</b>` },
       { label: 'Keahlian', render: (m) => esc(m.spesialis || '-') },
       { label: 'No. HP', render: (m) => esc(m.hp || '-') },
-      { label: 'Komisi', render: (m) => `<b>${num(m.komisiJasa)}%</b> jasa${Number(m.komisiPart) ? ` · <b>${num(m.komisiPart)}%</b> part` : ''}` },
+      { label: 'Komisi', adminOnly: true, render: (m) => `<b>${num(m.komisiJasa)}%</b> jasa${Number(m.komisiPart) ? ` · <b>${num(m.komisiPart)}%</b> part` : ''}` },
+      { label: 'Gaji pokok', adminOnly: true, cls: 'r', render: (m) => rp(m.gajiPokok) },
+      { label: 'Login', adminOnly: true, render: (m) => (m.loginUid ? `<span class="chip s-selesai">Aktif</span><div class="muted small">${esc(m.loginEmail || '')}</div>` : '<span class="muted small">Belum ada</span>') },
       { label: 'Status', render: (m) => (m.aktif !== false ? '<span class="chip s-selesai">Aktif</span>' : '<span class="chip s-lunas">Nonaktif</span>') },
     ],
   });
@@ -1263,7 +1361,9 @@ const EXP_FIELDS = [
 
 async function pageExpenses() {
   setTitle('Pengeluaran', `<button class="btn primary" id="btnAdd">${icon('plus')}<span>Pengeluaran</span></button>`);
-  const rows = await db.list('expenses');
+  // Kasir hanya melihat pengeluaran yang ia catat sendiri
+  const [rows, mechanics] = await Promise.all([isAdmin() ? db.list('expenses') : db.query('expenses', 'olehUid', S.user.uid), db.list('mechanics')]);
+  const fields = [...EXP_FIELDS, ...(isAdmin() ? [{ name: 'mechanicId', label: 'Untuk mekanik (gaji/komisi, opsional)', type: 'select', full: true, options: [['', '— Bukan pembayaran mekanik —'], ...mechanics.map((m) => [m.id, m.nama])] }] : [])];
   view.innerHTML = periodPicker() + `
     <div class="toolbar"><div class="search">${icon('search')}<input id="q" type="search" placeholder="Cari keterangan…"></div>
       <select id="fCat" class="inline-select"><option value="">Semua kategori</option>${EXP_CATS.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
@@ -1279,7 +1379,7 @@ async function pageExpenses() {
     const byCat = [...inRange.reduce((m, e) => m.set(e.kategori, (m.get(e.kategori) || 0) + (Number(e.jumlah) || 0)), new Map())].sort((a, b) => b[1] - a[1]);
     const max = Math.max(1, ...byCat.map((x) => x[1]));
     $('#sum').innerHTML = `<div class="kpis">
-        ${kpi('Total pengeluaran', rp(tot), 'wallet', `${inRange.length} catatan`, true)}
+        ${kpi(isAdmin() ? 'Total pengeluaran' : 'Pengeluaran yang saya catat', rp(tot), 'wallet', `${inRange.length} catatan`, true)}
         ${kpi('Biaya operasional', rp(ops), 'sliders', 'mengurangi laba bersih')}
         ${kpi('Belanja sparepart', rp(sum(inRange.filter((e) => e.kategori === 'Pembelian Sparepart'), (e) => e.jumlah)), 'box', 'masuk stok')}
         ${kpi('Komisi dibayar', rp(sum(inRange.filter((e) => e.kategori === 'Komisi Mekanik'), (e) => e.jumlah)), 'percent')}
@@ -1288,16 +1388,17 @@ async function pageExpenses() {
     $('#list').innerHTML = f.length ? table([
       { label: 'Tanggal', render: (e) => `<b>${fmtDate(e.tanggal)}</b>` },
       { label: 'Kategori', render: (e) => `<span class="tag ${NON_OPS.includes(e.kategori) ? '' : 'part'}">${esc(e.kategori)}</span>` },
-      { label: 'Keterangan', render: (e) => `${esc(e.keterangan || '-')}<div class="muted small">${esc(e.metode || '')}${e.oleh ? ' · ' + esc(e.oleh) : ''}</div>` },
+      { label: 'Keterangan', render: (e) => `${esc(e.keterangan || '-')}<div class="muted small">${esc(e.metode || '')}${e.mechanicNama ? ' · untuk ' + esc(e.mechanicNama) : ''}${e.oleh ? ' · ' + esc(showName(e.oleh)) : ''}</div>` },
       { label: 'Jumlah', cls: 'r', render: (e) => `<b>${rp(e.jumlah)}</b>` },
-      { label: '', cls: 'r nowrap', render: (e) => `<button class="icon-btn" data-edit="${e.id}" title="Ubah">${icon('edit')}</button>${isAdmin() ? `<button class="icon-btn" data-del="${e.id}" title="Hapus">${icon('trash')}</button>` : ''}` },
+      ...(isAdmin() ? [{ label: '', cls: 'r nowrap', render: (e) => `<button class="icon-btn" data-edit="${e.id}" title="Ubah">${icon('edit')}</button><button class="icon-btn" data-del="${e.id}" title="Hapus">${icon('trash')}</button>` }] : []),
     ], f) : empty('Belum ada pengeluaran pada periode ini.');
   };
   const openForm = (row) => modal({
-    title: row ? 'Ubah Pengeluaran' : 'Catat Pengeluaran', body: fieldsHTML(EXP_FIELDS, row || { tanggal: today() }),
+    title: row ? 'Ubah Pengeluaran' : 'Catat Pengeluaran', body: fieldsHTML(fields, row || { tanggal: today() }),
     onSubmit: async (d) => {
+      if (d.mechanicId !== undefined) d.mechanicNama = mechanics.find((m) => m.id === d.mechanicId)?.nama || '';
       if (row) { await db.update('expenses', row.id, d); Object.assign(row, d); }
-      else { const id = await db.add('expenses', { ...d, oleh: S.staff?.nama || '' }); rows.push({ id, ...d, oleh: S.staff?.nama || '', createdAt: nowISO() }); }
+      else { const rec = { ...d, oleh: S.staff?.nama || '', olehUid: S.user.uid }; const id = await db.add('expenses', rec); rows.push({ id, ...rec, createdAt: nowISO() }); }
       draw(); toast('Pengeluaran tersimpan');
     },
   });
@@ -1357,6 +1458,7 @@ async function pageKomisi() {
           <div class="btn-row wrap">
             <button class="btn sm primary" data-k="pay" data-i="${i}" ${r.sisa > 0 ? '' : 'disabled'}>${icon('cash')}Bayar</button>
             <button class="btn sm" data-k="det" data-i="${i}">${icon('receipt')}Rincian</button>
+            <button class="btn sm" data-k="pdf" data-i="${i}">${icon('download')}PDF</button>
             ${r.m.hp ? `<button class="btn sm wa" data-k="wa" data-i="${i}">${icon('chat')}Slip WA</button>` : ''}
           </div>
         </article>`).join('') || empty('Belum ada mekanik.')}</div>
@@ -1374,6 +1476,7 @@ async function pageKomisi() {
     const b = e.target.closest('[data-k]'); if (!b) return;
     const r = data[+b.dataset.i];
     if (b.dataset.k === 'wa') window.open(waLink(r.m.hp, slipText(r)), '_blank', 'noopener');
+    if (b.dataset.k === 'pdf') downloadMechPDF(r.m, $('#dFrom').value, $('#dTo').value, orders, expenses, b);
     if (b.dataset.k === 'det') modal({
       title: 'Rincian Komisi — ' + r.m.nama, hideSubmit: true, wide: true,
       body: r.os.length ? table([
@@ -1395,7 +1498,7 @@ async function pageKomisi() {
           { name: 'keterangan', label: 'Catatan', full: true },
         ], { jumlah: r.sisa, tanggal: today(), keterangan: `Komisi ${r.m.nama} ${fmtDate(from)} – ${fmtDate(to)}` }),
         onSubmit: async (d) => {
-          const exp = { ...d, kategori: 'Komisi Mekanik', mechanicId: r.m.id, mechanicNama: r.m.nama, periodeFrom: from, periodeTo: to, oleh: S.staff?.nama || '' };
+          const exp = { ...d, olehUid: S.user.uid, kategori: 'Komisi Mekanik', mechanicId: r.m.id, mechanicNama: r.m.nama, periodeFrom: from, periodeTo: to, oleh: S.staff?.nama || '' };
           const id = await db.add('expenses', exp);
           expenses.push({ id, ...exp });
           draw(); toast(`Komisi ${r.m.nama} ${rp(d.jumlah)} dibayar & dicatat`);
@@ -1407,12 +1510,213 @@ async function pageKomisi() {
   draw();
 }
 
+
+/* =========================================================
+   PORTAL MEKANIK (hanya data milik mekanik yang login)
+   ========================================================= */
+function mechData(mech, from, to, orders, expenses) {
+  const mm = { [mech.id]: mech };
+  const inRange = (iso) => { const k = dayKey(iso); return k >= from && k <= to; };
+  const lunas = orders.filter((o) => o.status === 'lunas' && inRange(o.paidAt));
+  const shown = orders.filter((o) => o.status !== 'batal' && inRange(o.paidAt || o.selesaiAt || o.createdAt))
+    .sort((a, b) => (a.paidAt || a.createdAt || '').localeCompare(b.paidAt || b.createdAt || ''));
+  const rows = shown.map((o) => {
+    const k = komisiOf(o, mm);
+    return {
+      o, tanggal: o.paidAt || o.selesaiAt || o.createdAt, no: o.no, nopol: o.nopol, kendaraan: o.kendaraan, konsumen: o.customerNama,
+      pekerjaan: (o.items || []).filter((i) => i.type === 'jasa').map((i) => i.nama).join(', ') || o.keluhan || '-',
+      status: STATUS[o.status]?.label || o.status, jasa: k.jasa, komisi: o.status === 'lunas' ? k.nilai : 0, estKomisi: k.nilai,
+    };
+  });
+  const payments = expenses.filter((e) => e.tanggal >= from && e.tanggal <= to).sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+  const ks = lunas.map((o) => komisiOf(o, mm));
+  // gaji pokok dihitung proporsional jumlah bulan dalam periode (minimal 1 bulan)
+  const months = Math.max(1, (new Date(to).getFullYear() - new Date(from).getFullYear()) * 12 + new Date(to).getMonth() - new Date(from).getMonth() + 1);
+  const summary = {
+    unit: lunas.length, jasa: sum(ks, (k) => k.jasa), part: sum(ks, (k) => k.part), komisi: sum(ks, (k) => k.nilai),
+    gajiPokok: (Number(mech.gajiPokok) || 0) * months, dibayar: sum(payments, (p) => p.jumlah),
+  };
+  return { rows, payments, summary };
+}
+
+async function downloadMechPDF(mech, from, to, orders, expenses, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const mine = orders.filter((o) => o.mechanicId === mech.id);
+    const pays = expenses.filter((e) => e.mechanicId === mech.id);
+    const d = mechData(mech, from, to, mine, pays);
+    const blob = await mechanicReportPDF({ bengkel: S.settings, mech, from, to, ...d });
+    download(`Laporan-Mekanik-${mech.nama.replace(/\s+/g, '-')}-${from}_${to}.pdf`, blob, 'application/pdf', false);
+    toast('PDF diunduh');
+  } catch (e) { toast(e.message, 'err'); } finally { if (btn) btn.disabled = false; }
+}
+
+async function myMechanic() {
+  const mid = S.staff?.mechanicId;
+  if (!mid) throw new Error('Akun mekanik belum terhubung ke data mekanik. Hubungi management.');
+  return (await db.get('mechanics', mid)) || { id: mid, nama: S.staff.nama };
+}
+
+function mekOrderModal(o, mech) {
+  const k = komisiOf(o, { [mech.id]: mech });
+  modal({
+    title: o.no, hideSubmit: true,
+    body: `<div class="wo-head"><div class="wo-id">${plate(o.nopol)}<div><div class="big">${esc(o.kendaraan || '-')}</div><div class="muted small">Masuk ${fmtDT(o.createdAt)}</div></div></div>${chip(o.status)}</div>
+      <dl class="info-list"><dt>Konsumen</dt><dd>${esc(o.customerNama || '-')}</dd><dt>Kilometer</dt><dd>${o.km ? num(o.km) + ' km' : '-'}</dd>
+        <dt>Keluhan</dt><dd class="pre">${esc(o.keluhan || '-')}</dd><dt>Estimasi selesai</dt><dd>${o.estimasi ? fmtDT(o.estimasi) : '-'}</dd>
+        ${o.catatan ? `<dt>Catatan</dt><dd class="pre">${esc(o.catatan)}</dd>` : ''}</dl>
+      <div class="mek-items">${(o.items || []).map((i) => `<div><span class="tag ${i.type}">${i.type === 'jasa' ? 'Jasa' : 'Part'}</span> ${esc(i.nama)} <b>×${num(i.qty)}</b>${i.type === 'jasa' ? `<span class="r">${rp(i.qty * i.harga)}</span>` : ''}</div>`).join('') || '<p class="muted small">Belum ada item pekerjaan.</p>'}</div>
+      <div class="pay-change"><span>${o.status === 'lunas' ? 'Komisi Anda' : 'Estimasi komisi (setelah lunas)'}</span><strong>${rp(k.nilai)}</strong></div>`,
+  });
+}
+
+async function pageMekHome() {
+  const mech = await myMechanic();
+  setTitle('Beranda', '<span class="live"><i></i>Live</span>');
+  const t = today(), first = t.slice(0, 8) + '01';
+  const jam = new Date().getHours();
+  view.innerHTML = `<div class="greet"><h2>${jam < 11 ? 'Selamat pagi' : jam < 15 ? 'Selamat siang' : jam < 18 ? 'Selamat sore' : 'Selamat malam'}, ${esc(mech.nama.split(' ')[0])}</h2>
+    <p class="muted">${new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></div><div id="mh"><div class="loading"><div class="spinner"></div></div></div>`;
+  S.unsub = db.watch('orders', 'mechanicId', mech.id, (orders) => {
+    const box = $('#mh'); if (!box) return;
+    const d = mechData(mech, first, t, orders, []);
+    const aktif = orders.filter((o) => ['antri', 'dikerjakan'].includes(o.status)).sort((a, b) => (a.status === 'dikerjakan' ? -1 : 1) - (b.status === 'dikerjakan' ? -1 : 1) || (a.createdAt || '').localeCompare(b.createdAt || ''));
+    const siap = orders.filter((o) => o.status === 'selesai');
+    const hariIni = orders.filter((o) => ['selesai', 'lunas'].includes(o.status) && dayKey(o.selesaiAt || o.paidAt) === t);
+    const recent = orders.filter((o) => o.status === 'lunas').sort((a, b) => (b.paidAt || '').localeCompare(a.paidAt || '')).slice(0, 6);
+    box.innerHTML = `
+      <div class="kpis">
+        ${kpi('Komisi bulan ini', rp(d.summary.komisi), 'percent', `${d.summary.unit} unit lunas`, true)}
+        ${kpi('Sedang dikerjakan', aktif.filter((o) => o.status === 'dikerjakan').length, 'wrench', `${aktif.filter((o) => o.status === 'antri').length} antre untuk Anda`)}
+        ${kpi('Selesai hari ini', hariIni.length, 'check', `${siap.length} menunggu diambil`)}
+        ${kpi('Perkiraan penghasilan', rp(d.summary.gajiPokok + d.summary.komisi), 'wallet', 'gaji pokok + komisi bulan ini')}
+      </div>
+      <div class="cols">
+        <section class="card"><div class="card-head"><h2>Pekerjaan Aktif</h2><a href="#pekerjaan">Semua →</a></div>
+          ${aktif.length ? `<div class="queue">${aktif.map((o) => `<button type="button" class="q-item as-btn" data-o="${o.id}" style="--c:${STATUS[o.status].color}">${plate(o.nopol)}<div class="q-main"><b>${esc(o.kendaraan || '-')}</b><small>${esc(o.customerNama || '')}</small><small class="q-kel">${esc(o.keluhan || '')}</small></div><div class="q-side">${chip(o.status)}<small>${timeAgo(o.createdAt)}</small></div></button>`).join('')}</div>` : empty('Tidak ada pekerjaan aktif. Mantap!')}
+        </section>
+        <section class="card"><div class="card-head"><h2>Selesai Terakhir</h2><a href="#penghasilan">Komisi →</a></div>
+          ${recent.length ? `<ul class="mini-list">${recent.map((o) => `<li><span>${esc(o.nopol)} · ${esc(o.kendaraan || '')}<small>${esc(o.customerNama || '')} · ${fmtDate(o.paidAt)}</small></span><b>${rp(komisiOf(o, { [mech.id]: mech }).nilai)}</b></li>`).join('')}</ul>` : '<p class="muted small">Belum ada servis lunas.</p>'}
+        </section>
+      </div>`;
+    $$('[data-o]', box).forEach((b) => (b.onclick = () => mekOrderModal(orders.find((o) => o.id === b.dataset.o), mech)));
+  }, (e) => { const box = $('#mh'); if (box) box.innerHTML = `<div class="hint err">${esc(e.message)}</div>`; });
+}
+
+async function pageMekJobs() {
+  const mech = await myMechanic();
+  setTitle('Pekerjaan Saya', `<span class="live"><i></i>Live</span><button class="btn" id="pdfBtn">${icon('download')}<span>PDF</span></button>`);
+  view.innerHTML = periodPicker() + `<div class="tabs" id="tabs"></div><div class="card flush" id="list"><div class="loading"><div class="spinner"></div></div></div>`;
+  let orders = [], tab = 'semua';
+  const TABS = [['semua', 'Semua'], ['aktif', 'Aktif'], ['selesai', 'Selesai'], ['lunas', 'Lunas']];
+  const draw = () => {
+    if (!$('#list')) return;
+    const from = $('#dFrom').value, to = $('#dTo').value;
+    const d = mechData(mech, from, to, orders, []);
+    const match = (r) => tab === 'semua' || (tab === 'aktif' ? ['antri', 'dikerjakan'].includes(r.o.status) : r.o.status === tab);
+    const rows = d.rows.filter(match).reverse();
+    $('#tabs').innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}<span>${d.rows.filter((r) => k === 'semua' || (k === 'aktif' ? ['antri', 'dikerjakan'].includes(r.o.status) : r.o.status === k)).length}</span></button>`).join('');
+    $('#list').innerHTML = rows.length ? table([
+      { label: 'Tanggal', render: (r) => `${fmtDate(r.tanggal)}<div class="muted small">${esc(r.no)}</div>` },
+      { label: 'Kendaraan', render: (r) => `${plate(r.nopol)}<div class="small">${esc(r.kendaraan || '')}</div>` },
+      { label: 'Konsumen', render: (r) => esc(r.konsumen || '-') },
+      { label: 'Pekerjaan', render: (r) => `<span class="small">${esc(r.pekerjaan)}</span>` },
+      { label: 'Status', render: (r) => chip(r.o.status) },
+      { label: 'Komisi', cls: 'r', render: (r) => (r.o.status === 'lunas' ? `<b>${rp(r.komisi)}</b>` : `<span class="muted">${rp(r.estKomisi)}*</span>`) },
+    ], rows, { rowHref: (r) => '#pekerjaan/' + r.o.id }) + '<p class="muted small pad">* estimasi, komisi dihitung setelah servis lunas.</p>' : empty('Tidak ada pekerjaan pada periode ini.');
+  };
+  $('#tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; draw(); } };
+  bindPeriod(draw);
+  // buka detail tanpa pindah halaman
+  $('#list').addEventListener('click', (e) => {
+    const tr = e.target.closest('tr[data-href]'); if (!tr) return;
+    e.stopPropagation();
+    const o = orders.find((x) => x.id === tr.dataset.href.split('/')[1]); if (o) mekOrderModal(o, mech);
+  });
+  $('#pdfBtn').onclick = async (e) => {
+    const exps = await db.query('expenses', 'mechanicId', mech.id).catch(() => []);
+    downloadMechPDF(mech, $('#dFrom').value, $('#dTo').value, orders, exps, e.currentTarget);
+  };
+  S.unsub = db.watch('orders', 'mechanicId', mech.id, (list) => { orders = list; draw(); }, (e) => { if ($('#list')) $('#list').innerHTML = `<div class="hint err m">${esc(e.message)}</div>`; });
+}
+
+async function pageMekPay() {
+  const mech = await myMechanic();
+  setTitle('Gaji & Komisi', `<button class="btn primary" id="pdfBtn">${icon('download')}<span>Unduh PDF</span></button>`);
+  const exps = await db.query('expenses', 'mechanicId', mech.id).catch(() => []);
+  view.innerHTML = periodPicker() + '<div id="mp"><div class="loading"><div class="spinner"></div></div></div>';
+  let orders = [];
+  const draw = () => {
+    const box = $('#mp'); if (!box) return;
+    const from = $('#dFrom').value, to = $('#dTo').value;
+    const d = mechData(mech, from, to, orders, exps), s = d.summary;
+    const lunasRows = d.rows.filter((r) => r.o.status === 'lunas').reverse();
+    const sisa = Math.max(0, s.gajiPokok + s.komisi - s.dibayar);
+    box.innerHTML = `
+      <div class="kpis">
+        ${kpi('Total penghasilan', rp(s.gajiPokok + s.komisi), 'wallet', `${fmtDate(from)} – ${fmtDate(to)}`, true)}
+        ${kpi('Gaji pokok', rp(s.gajiPokok), 'user', `${rp(mech.gajiPokok)} / bulan`)}
+        ${kpi('Komisi', rp(s.komisi), 'percent', `${num(mech.komisiJasa)}% jasa${Number(mech.komisiPart) ? ' · ' + num(mech.komisiPart) + '% part' : ''} · ${s.unit} unit`)}
+        ${kpi('Sudah diterima', rp(s.dibayar), 'check', `sisa ${rp(sisa)}`)}
+      </div>
+      <div class="grid-2 top0">
+        <section class="card"><div class="card-head"><h2>Rincian Penghasilan</h2></div>
+          <div class="pl">
+            <div class="pl-row"><span>Gaji pokok</span><span>${rp(s.gajiPokok)}</span></div>
+            <div class="pl-row"><span>Komisi jasa (${rp(s.jasa)} × ${num(mech.komisiJasa)}%)</span><span>${rp(Math.round(s.jasa * (Number(mech.komisiJasa) || 0) / 100))}</span></div>
+            ${Number(mech.komisiPart) ? `<div class="pl-row"><span>Komisi sparepart (${rp(s.part)} × ${num(mech.komisiPart)}%)</span><span>${rp(Math.round(s.part * Number(mech.komisiPart) / 100))}</span></div>` : ''}
+            <div class="pl-row sub"><span>Total penghasilan</span><span>${rp(s.gajiPokok + s.komisi)}</span></div>
+            <div class="pl-row minus"><span>Sudah diterima</span><span>− ${rp(s.dibayar)}</span></div>
+            <div class="pl-row grand pos"><span>Sisa</span><span>${rp(sisa)}</span></div>
+          </div>
+          <p class="muted small">Komisi dihitung dari persentase yang berlaku saat servis dibayar.</p>
+        </section>
+        <section class="card flush"><div class="card-head pad"><h2>Pembayaran Diterima</h2></div>
+          ${d.payments.length ? table([
+            { label: 'Tanggal', render: (p) => fmtDate(p.tanggal) },
+            { label: 'Jenis', render: (p) => `<span class="tag">${esc(p.kategori)}</span>` },
+            { label: 'Keterangan', render: (p) => `<span class="small">${esc(p.keterangan || '-')}</span>` },
+            { label: 'Jumlah', cls: 'r', render: (p) => `<b>${rp(p.jumlah)}</b>` },
+          ], d.payments) : '<p class="muted small pad">Belum ada pembayaran pada periode ini.</p>'}
+        </section>
+      </div>
+      <section class="card flush"><div class="card-head pad"><h2>Komisi per Motor</h2></div>
+        ${lunasRows.length ? table([
+          { label: 'Tanggal', render: (r) => `${fmtDate(r.tanggal)}<div class="muted small">${esc(r.no)}</div>` },
+          { label: 'Kendaraan', render: (r) => `${plate(r.nopol)}<div class="small">${esc(r.kendaraan || '')}</div>` },
+          { label: 'Konsumen', render: (r) => esc(r.konsumen || '-') },
+          { label: 'Jasa', cls: 'r', render: (r) => rp(r.jasa) },
+          { label: 'Komisi', cls: 'r', render: (r) => `<b>${rp(r.komisi)}</b>` },
+        ], lunasRows) : empty('Belum ada servis lunas pada periode ini.')}
+      </section>`;
+  };
+  bindPeriod(draw);
+  $('#pdfBtn').onclick = (e) => downloadMechPDF(mech, $('#dFrom').value, $('#dTo').value, orders, exps, e.currentTarget);
+  S.unsub = db.watch('orders', 'mechanicId', mech.id, (list) => { orders = list; draw(); }, (e) => { if ($('#mp')) $('#mp').innerHTML = `<div class="hint err">${esc(e.message)}</div>`; });
+}
+
+async function pageMekAccount() {
+  const mech = await myMechanic().catch(() => ({ nama: S.staff?.nama }));
+  setTitle('Akun Saya');
+  view.innerHTML = `<div class="cols"><section class="card"><h2>Akun Saya</h2>
+    <dl class="info-list"><dt>Nama</dt><dd>${esc(mech.nama || '-')}</dd><dt>Email</dt><dd>${esc(S.user.email || '-')}</dd><dt>Peran</dt><dd>Mekanik</dd>
+    ${mech.spesialis ? `<dt>Keahlian</dt><dd>${esc(mech.spesialis)}</dd>` : ''}</dl>
+    <div class="btn-row wrap"><button class="btn sm" id="resetPw">${icon('edit')}Ganti kata sandi (via email)</button>
+    <button class="btn sm" data-theme-toggle>Mode terang / gelap</button>
+    <button class="btn sm" data-install ${canInstall() ? '' : 'hidden'}>${icon('download')}Install aplikasi</button></div></section>
+    <section class="card about"><img src="logo-dark.png" data-logo alt=""><p class="muted small">AutoSepakat Workshop v${VERSION}<br>Copyright © SRISP 2026</p></section></div>`;
+  $$('img[data-logo]', view).forEach((i) => (i.src = document.documentElement.dataset.theme === 'light' ? 'logo-light.png' : 'logo-dark.png'));
+  $('#resetPw').onclick = async () => { try { await db.resetPassword(S.user.email); toast('Tautan ganti kata sandi dikirim ke ' + S.user.email); } catch (e) { toast(e.message, 'err'); } };
+}
+
 /* =========================================================
    LAPORAN
    ========================================================= */
 async function pageReport() {
-  setTitle('Laporan', `<button class="btn" id="btnCsv">${icon('download')}<span>Export CSV</span></button>`);
-  const [orders, expenses, mechanics] = await Promise.all([db.list('orders'), db.list('expenses'), db.list('mechanics')]);
+  const adm = isAdmin();
+  setTitle('Laporan', adm ? `<button class="btn" id="btnCsv">${icon('download')}<span>Unduh Excel</span></button>` : '');
+  const [orders, expenses, mechanics, costs] = await Promise.all([db.list('orders'), adm ? db.list('expenses') : [], db.list('mechanics'), loadCosts()]);
+  const modalOf = (i) => (i.modal !== undefined ? Number(i.modal) || 0 : costs[i.refId] || 0);
   const mechMap = Object.fromEntries(mechanics.map((m) => [m.id, m]));
   const t = today();
   const first = t.slice(0, 8) + '01';
@@ -1432,7 +1736,7 @@ async function pageReport() {
     const items = paid.flatMap((o) => (o.items || []).map((i) => ({ ...i, o })));
     const jasaT = sum(items.filter((i) => i.type === 'jasa'), (i) => i.qty * i.harga);
     const partT = sum(items.filter((i) => i.type === 'part'), (i) => i.qty * i.harga);
-    const hpp = sum(items.filter((i) => i.type === 'part'), (i) => i.qty * (i.modal || 0));
+    const hpp = sum(items.filter((i) => i.type === 'part'), (i) => i.qty * modalOf(i));
     const disk = sum(paid, (o) => o.diskon);
     const total = sum(paid, (o) => o.total);
     const komisiT = sum(paid, (o) => komisiOf(o, mechMap).nilai);
@@ -1453,7 +1757,12 @@ async function pageReport() {
 
     const mini = (title, cols, rows) => `<section class="card flush"><div class="card-head pad"><h2>${title}</h2></div>${rows.length ? table(cols, rows) : '<p class="muted small pad">Tidak ada data.</p>'}</section>`;
     $('#rep').innerHTML = `
-      <div class="kpis six">
+      ${!adm ? `<div class="kpis">
+        ${kpi('Total pendapatan', rp(total), 'cash', `${fmtDate(from)} – ${fmtDate(to)}`, true)}
+        ${kpi('Transaksi lunas', num(paid.length), 'wrench')}
+        ${kpi('Rata-rata / transaksi', rp(paid.length ? total / paid.length : 0), 'chart')}
+        ${kpi('Diskon', rp(disk), 'tag')}
+      </div>` : `<div class="kpis six">
         ${kpi('Total pendapatan', rp(total), 'cash', `${fmtDate(from)} – ${fmtDate(to)}`, true)}
         ${kpi('Transaksi lunas', num(paid.length), 'wrench', `rata-rata ${rp(paid.length ? total / paid.length : 0)}`)}
         ${kpi('Laba kotor', rp(labaKotor), 'chart', 'pendapatan − modal sparepart')}
@@ -1484,7 +1793,7 @@ async function pageReport() {
           </div>
           <p class="muted small">Laba bersih memakai modal sparepart yang <i>terjual</i> dan komisi yang <i>terhitung</i>. Arus kas memakai uang yang benar-benar keluar (termasuk belanja stok & komisi yang sudah dibayar).</p>
         </section>
-      </div>
+      </div>`}
       <section class="card"><div class="card-head"><h2>Pendapatan Harian</h2></div>
         ${perDay.length ? `<div class="bars">${perDay.map((d) => `<div class="bar-row"><span>${fmtDate(d.k)}</span><div class="bar"><i style="width:${(d.t / maxDay) * 100}%"></i></div><b>${rp(d.t)}</b><small>${d.n} trx</small></div>`).join('')}</div>` : '<p class="muted small">Tidak ada transaksi pada periode ini.</p>'}
       </section>
@@ -1518,14 +1827,52 @@ async function pageReport() {
     draw();
   };
   $('#dFrom').onchange = $('#dTo').onchange = () => { $$('#quick button').forEach((x) => x.classList.remove('on')); draw(); };
-  $('#btnCsv').onclick = () => {
-    const rows = [['No WO', 'Tanggal Bayar', 'No Polisi', 'Kendaraan', 'Pelanggan', 'Mekanik', 'Jasa', 'Sparepart', 'Diskon', 'Total', 'Metode', 'Kasir']];
-    paid.forEach((o) => {
-      const it = o.items || [];
-      rows.push([o.no, fmtDT(o.paidAt), o.nopol, o.kendaraan, o.customerNama, o.mechanicNama, sum(it.filter((i) => i.type === 'jasa'), (i) => i.qty * i.harga), sum(it.filter((i) => i.type === 'part'), (i) => i.qty * i.harga), o.diskon || 0, o.total, o.metodeBayar, o.kasir]);
-    });
-    download(`laporan-${$('#dFrom').value}_${$('#dTo').value}.csv`, toCSV(rows));
-  };
+  $('#btnCsv') && ($('#btnCsv').onclick = async () => {
+    const btn = $('#btnCsv'); btn.disabled = true;
+    try {
+      const from = $('#dFrom').value, to = $('#dTo').value;
+      const per = `Periode ${fmtDate(from)} – ${fmtDate(to)} · ${S.settings.nama} · diunduh ${fmtDT(nowISO())}`;
+      const its = (o, ty) => sum((o.items || []).filter((i) => i.type === ty), (i) => i.qty * i.harga);
+      const items = paid.flatMap((o) => (o.items || []).map((i) => ({ ...i, o })));
+      const jasaT = sum(items.filter((i) => i.type === 'jasa'), (i) => i.qty * i.harga);
+      const partT = sum(items.filter((i) => i.type === 'part'), (i) => i.qty * i.harga);
+      const hpp = sum(items.filter((i) => i.type === 'part'), (i) => i.qty * modalOf(i));
+      const total = sum(paid, (o) => o.total), disk = sum(paid, (o) => o.diskon);
+      const komisiT = sum(paid, (o) => komisiOf(o, mechMap).nilai);
+      const exps = expenses.filter((e) => e.tanggal >= from && e.tanggal <= to).sort((x, y) => x.tanggal.localeCompare(y.tanggal));
+      const opex = exps.filter((e) => !NON_OPS.includes(e.kategori));
+      const opexCat = [...opex.reduce((m, e) => m.set(e.kategori, (m.get(e.kategori) || 0) + (Number(e.jumlah) || 0)), new Map())];
+      const labaBersih = total - hpp - komisiT - sum(opex, (e) => e.jumlah);
+      const byDay = [...paid.reduce((m, o) => { const k = dayKey(o.paidAt); const v = m.get(k) || { n: 0, j: 0, p: 0, d: 0, t: 0 }; v.n++; v.j += its(o, 'jasa'); v.p += its(o, 'part'); v.d += Number(o.diskon) || 0; v.t += o.total; return m.set(k, v); }, new Map())];
+      const byMech = mechanics.map((m) => { const os = paid.filter((o) => o.mechanicId === m.id); return [m.nama, os.length, sum(os, (o) => its(o, 'jasa')), sum(os, (o) => its(o, 'part')), sum(os, (o) => komisiOf(o, mechMap).nilai)]; }).filter((r) => r[1]);
+      const byPart = [...items.filter((i) => i.type === 'part').reduce((m, i) => { const v = m.get(i.nama) || { q: 0, t: 0, h: 0 }; v.q += i.qty; v.t += i.qty * i.harga; v.h += i.qty * modalOf(i); return m.set(i.nama, v); }, new Map())].sort((x, y) => y[1].q - x[1].q);
+      const sheets = [
+        { name: 'Ringkasan', title: 'LAPORAN LABA RUGI', subtitle: per, columns: [{ label: 'Keterangan', width: 42 }, { label: 'Jumlah', width: 22, type: 'money' }],
+          rows: [['Pendapatan jasa', jasaT], ['Penjualan sparepart', partT], ['Diskon', -disk], ['TOTAL PENDAPATAN', total], ['Modal sparepart terjual (HPP)', -hpp], ['LABA KOTOR', total - hpp], ['Komisi mekanik', -komisiT],
+            ...opexCat.map(([k, v]) => [k, -v])],
+          totals: ['LABA BERSIH', labaBersih] },
+        { name: 'Transaksi', title: 'DAFTAR TRANSAKSI LUNAS', subtitle: per,
+          columns: [{ label: 'No. WO', width: 18 }, { label: 'Tanggal Bayar', width: 18 }, { label: 'No. Polisi', width: 13 }, { label: 'Kendaraan', width: 20 }, { label: 'Pelanggan', width: 22 }, { label: 'Mekanik', width: 18 },
+            { label: 'Jasa', width: 14, type: 'money' }, { label: 'Sparepart', width: 14, type: 'money' }, { label: 'Diskon', width: 12, type: 'money' }, { label: 'Total', width: 15, type: 'money' }, { label: 'Metode', width: 11 }, { label: 'Kasir', width: 16 }],
+          rows: paid.map((o) => [o.no, fmtDT(o.paidAt), o.nopol, o.kendaraan, o.customerNama, o.mechanicNama || '-', its(o, 'jasa'), its(o, 'part'), Number(o.diskon) || 0, o.total, o.metodeBayar, showName(o.kasir)]),
+          totals: ['TOTAL', '', '', '', '', '', 'SUM', 'SUM', 'SUM', 'SUM', '', ''] },
+        { name: 'Harian', title: 'PENDAPATAN HARIAN', subtitle: per,
+          columns: [{ label: 'Tanggal', width: 18 }, { label: 'Transaksi', width: 11, type: 'int' }, { label: 'Jasa', width: 15, type: 'money' }, { label: 'Sparepart', width: 15, type: 'money' }, { label: 'Diskon', width: 13, type: 'money' }, { label: 'Total', width: 16, type: 'money' }],
+          rows: byDay.map(([k, v]) => [fmtDate(k), v.n, v.j, v.p, v.d, v.t]), totals: ['TOTAL', 'SUM', 'SUM', 'SUM', 'SUM', 'SUM'] },
+        { name: 'Mekanik', title: 'KINERJA & KOMISI MEKANIK', subtitle: per,
+          columns: [{ label: 'Mekanik', width: 22 }, { label: 'Unit', width: 9, type: 'int' }, { label: 'Nilai Jasa', width: 15, type: 'money' }, { label: 'Nilai Sparepart', width: 16, type: 'money' }, { label: 'Komisi', width: 15, type: 'money' }],
+          rows: byMech, totals: ['TOTAL', 'SUM', 'SUM', 'SUM', 'SUM'] },
+        { name: 'Sparepart', title: 'PENJUALAN SPAREPART', subtitle: per,
+          columns: [{ label: 'Sparepart', width: 34 }, { label: 'Qty', width: 8, type: 'int' }, { label: 'Omzet', width: 15, type: 'money' }, { label: 'Modal (HPP)', width: 15, type: 'money' }, { label: 'Laba', width: 15, type: 'money' }],
+          rows: byPart.map(([k, v]) => [k, v.q, v.t, v.h, v.t - v.h]), totals: ['TOTAL', 'SUM', 'SUM', 'SUM', 'SUM'] },
+        { name: 'Pengeluaran', title: 'PENGELUARAN', subtitle: per,
+          columns: [{ label: 'Tanggal', width: 14 }, { label: 'Kategori', width: 22 }, { label: 'Keterangan', width: 40 }, { label: 'Metode', width: 11 }, { label: 'Dicatat oleh', width: 16 }, { label: 'Jumlah', width: 16, type: 'money' }],
+          rows: exps.map((e) => [fmtDate(e.tanggal), e.kategori, e.keterangan || '', e.metode || '', showName(e.oleh) || '', Number(e.jumlah) || 0]), totals: ['TOTAL', '', '', '', '', 'SUM'] },
+      ];
+      download(`Laporan-AutoSepakat-${from}_${to}.xlsx`, await buildXlsx(sheets));
+      toast('Laporan Excel diunduh');
+    } catch (e) { toast(e.message, 'err'); } finally { btn.disabled = false; }
+  });
   draw();
 }
 
@@ -1533,13 +1880,13 @@ async function pageReport() {
    PENGATURAN
    ========================================================= */
 async function pageSettings() {
-  setTitle('Pengaturan');
+  setTitle(isAdmin() ? 'Pengaturan' : 'Akun Saya');
   const staff = isAdmin() ? await db.list('staff') : [];
   const url = new URL('booking.html', location.href).href;
   view.innerHTML = `
   <div class="cols">
     <div class="stack">
-      <section class="card"><h2>Profil Bengkel</h2>
+      ${!isAdmin() ? '' : `<section class="card"><h2>Profil Bengkel</h2>
         <form id="fSet">${fieldsHTML([
           { name: 'nama', label: 'Nama bengkel', required: true, full: true },
           { name: 'alamat', label: 'Alamat', type: 'textarea', rows: 2, full: true },
@@ -1547,19 +1894,21 @@ async function pageSettings() {
           { name: 'jamBuka', label: 'Jam buka', placeholder: 'Senin–Sabtu, 08.00–17.00' },
           { name: 'catatanNota', label: 'Catatan di nota', type: 'textarea', rows: 2, full: true, placeholder: 'Garansi servis 7 hari…' },
         ], S.settings)}
-        <div class="form-actions">${isAdmin() ? '<button class="btn primary" type="submit">Simpan</button>' : '<span class="muted small">Hanya admin yang dapat mengubah.</span>'}</div></form>
-      </section>
+        <div class="form-actions"><button class="btn primary" type="submit">Simpan</button></div></form>
+      </section>`}
       ${isAdmin() ? `<section class="card flush"><div class="card-head pad"><h2>Staf & Hak Akses</h2><div class="btn-row">
           <button class="btn sm primary" id="addStaff">${icon('plus')}Buat akun staf</button>
           <button class="btn sm ghost" id="addStaffUid">Tambah via UID</button></div></div>
         ${table([
-          { label: 'Nama', render: (s) => `<b>${esc(s.nama)}</b><div class="muted small">${esc(s.email || '')}</div>` },
-          { label: 'Peran', render: (s) => `<span class="chip ${s.role === 'staf' ? 's-antri' : 's-lunas'}">${roleLabel(s.role)}</span>` },
+          { label: 'Nama', render: (s) => `<b>${esc(showName(s.nama))}</b><div class="muted small">${esc(s.email || '')}</div>` },
+          { label: 'Peran', render: (s) => `<span class="chip ${{ staf: 's-antri', mekanik: 's-kerja', admin: 's-selesai' }[s.role] || 's-lunas'}">${roleLabel(s.role)}</span>` },
           { label: '', cls: 'r', render: (s) => (s.id === S.user.uid ? '<span class="muted small">Anda</span>'
-              : s.role === 'superadmin' || (s.email || '').toLowerCase() === SUPER ? '<span class="muted small">Pemilik</span>'
+              : s.role === 'superadmin' || (s.email || '').toLowerCase() === SUPER ? '<span class="muted small">Management</span>'
+              : s.role === 'admin' && !isSuper() ? '<span class="muted small">—</span>'
               : `<button class="icon-btn" data-rmstaff="${s.id}" title="Cabut akses">${icon('trash')}</button>`) },
-        ], staff.sort((a, b) => (a.role === 'superadmin' ? -1 : b.role === 'superadmin' ? 1 : a.nama.localeCompare(b.nama))))}
-        <p class="muted small pad">Staf login di halaman depan dengan email & kata sandi yang Anda buat di sini. Mencabut akses langsung memblokir staf membaca data bengkel.</p></section>` : ''}
+        ], staff.sort((a, b) => (a.role === 'superadmin' ? -1 : b.role === 'superadmin' ? 1 : String(a.nama).localeCompare(String(b.nama)))))}
+        <p class="muted small pad"><b>Kasir</b>: servis, pembayaran, booking, pelanggan (tanpa hapus), catat pengeluaran — tanpa akses modal, laba, harga & data master.
+        <b>Admin</b>: akses penuh kecuali mengelola Management. <b>Mekanik</b>: dibuat dari menu Mekanik › Login, hanya melihat datanya sendiri.</p></section>` : ''}
     </div>
     <div class="stack">
       <section class="card"><h2>Booking Online</h2>
@@ -1582,15 +1931,15 @@ async function pageSettings() {
     try { await db.resetPassword(S.user.email); toast('Tautan ganti kata sandi dikirim ke ' + S.user.email); } catch (e) { toast(e.message, 'err'); }
   };
   $('#cpUrl').onclick = () => { navigator.clipboard?.writeText(url); toast('Link disalin'); };
-  $('#fSet').onsubmit = async (e) => {
+  $('#fSet') && ($('#fSet').onsubmit = async (e) => {
     e.preventDefault();
     if (!isAdmin()) return;
     const d = formData(e.target);
     await db.set('settings', 'bengkel', d);
     S.settings = { ...S.settings, ...d };
     toast('Profil bengkel disimpan');
-  };
-  const roleOpts = [['staf', 'Staf (kasir / service advisor)'], ['admin', 'Admin (akses penuh)']];
+  });
+  const roleOpts = isSuper() ? [['staf', 'Kasir'], ['admin', 'Admin (akses penuh)']] : [['staf', 'Kasir']];
   $('#addStaff')?.addEventListener('click', () => modal({
     title: 'Buat Akun Staf', submit: 'Buat akun',
     body: fieldsHTML([
@@ -1623,7 +1972,10 @@ async function pageSettings() {
   }));
   $$('[data-rmstaff]').forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Cabut akses staf ini?', 'Cabut akses', true))) return;
-    await db.remove('staff', b.dataset.rmstaff); pageSettings();
+    const st = staff.find((x) => x.id === b.dataset.rmstaff);
+    await db.remove('staff', b.dataset.rmstaff);
+    if (st?.role === 'mekanik' && st.mechanicId) await db.update('mechanics', st.mechanicId, { loginUid: '', loginEmail: '' }).catch(() => {});
+    pageSettings();
   }));
   $('#backup')?.addEventListener('click', async () => {
     const cols = ['settings', 'staff', 'customers', 'vehicles', 'mechanics', 'services', 'parts', 'orders', 'bookings', 'stockLogs', 'expenses', 'receipts'];

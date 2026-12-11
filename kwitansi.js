@@ -1,7 +1,8 @@
 // Halaman kwitansi publik (verifikasi) — AutoSepakat Workshop · Copyright © SRISP 2026
 import { db } from './db.js';
 import { esc, rp, num, fmtDT, waLink } from './util.js';
-import { loadLibs, qrSvg, barcodeSvg, receiptPDF, receiptFileName, terbilang } from './receipt.js';
+import { loadLibs, qrSvg, barcodeSvg, receiptPDF, receiptFileName, terbilang, showName } from './receipt.js';
+import { VERSION } from './version.js';
 import { setupTheme } from './theme.js';
 import { setupPWA } from './pwa.js';
 setupTheme();
@@ -34,7 +35,7 @@ const id = new URLSearchParams(location.search).get('k') || '';
       <div class="kw-meta">
         <div><span>Tanggal</span><b>${fmtDT(r.tanggal)}</b></div><div><span>No. Polisi</span><b>${esc(r.nopol)}</b></div>
         <div><span>Kilometer</span><b>${r.km ? num(r.km) + ' km' : '-'}</b></div><div><span>Mekanik</span><b>${esc(r.mechanicNama || '-')}</b></div>
-        <div><span>Metode</span><b>${esc(r.metodeBayar || '-')}</b></div><div><span>Kasir</span><b>${esc(r.kasir || '-')}</b></div>
+        <div><span>Metode</span><b>${esc(r.metodeBayar || '-')}</b></div><div><span>Kasir</span><b>${esc(showName(r.kasir) || '-')}</b></div>
       </div>
       <table class="kw-items"><thead><tr><th>Uraian</th><th>Qty</th><th>Harga</th><th>Jumlah</th></tr></thead><tbody>
         ${(r.items || []).map((i) => `<tr><td>${esc(i.nama)}</td><td>${num(i.qty)}</td><td>${rp(i.harga)}</td><td><b>${rp(i.qty * i.harga)}</b></td></tr>`).join('')}

@@ -14,6 +14,7 @@ function loadScript(src) {
 }
 export const loadLibs = () => Promise.all([loadScript('lib-jspdf.js'), loadScript('lib-qrcode.js'), loadScript('lib-barcode.js')]);
 
+export const showName = (n) => (/^super ?admin$/i.test(String(n || '').trim()) ? 'Management' : n);
 export const receiptUrl = (id) => new URL('kwitansi.html?k=' + encodeURIComponent(id), location.href).href;
 
 export function genToken(n = 22) {
@@ -52,7 +53,7 @@ export function buildReceipt(o, st, kasir) {
     mechanicNama: o.mechanicNama || '', keluhan: o.keluhan || '',
     items, subtotal, diskon: Number(o.diskon) || 0, total: Number(o.total) || 0,
     metodeBayar: o.metodeBayar || '', dibayar: Number(o.dibayar) || 0, kembali: Number(o.kembali) || 0,
-    kasir: o.kasir || kasir || '',
+    kasir: showName(o.kasir || kasir || ''),
     bengkel: { nama: st.nama || '', alamat: st.alamat || '', hp: st.hp || '', catatanNota: st.catatanNota || '' },
   };
 }
@@ -91,6 +92,7 @@ export async function receiptPDF(r, url) {
   const W = 148, H = 210, M = 10, R = W - M;
   const RED = [225, 6, 0], INK = [20, 20, 22], GREY = [110, 110, 116];
   const b = r.bengkel || {};
+  r = { ...r, kasir: showName(r.kasir) };
 
   // pita atas
   doc.setFillColor(...INK); doc.rect(0, 0, W, 4, 'F');

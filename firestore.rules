@@ -1,40 +1,41 @@
 rules_version = '2';
 // =============================================================
-//  Firestore Security Rules — AutoSepakat Workshop
+//  Firestore Security Rules — AutoSepakat Workshop v2.3
 //  Copyright © SRISP 2026
 //
-//  - Hanya akun yang terdaftar di koleksi `staff/{uid}` yang
-//    bisa membaca/menulis data bengkel.
-//  - Super Admin (email pemilik) & Admin (role == "admin") dapat mengelola staf, profil
-//    bengkel, dan menghapus work order.
-//  - Publik (tanpa login) hanya bisa MEMBUAT booking baru dan
-//    membaca profil bengkel (nama, alamat, jam buka).
+//  Peran (koleksi staff/{uid}.role):
+//   - Management (email pemilik)  : akses penuh tanpa batas
+//   - admin                       : akses penuh kecuali mengelola Management/Admin
+//   - staf  (Kasir)               : operasional harian, TANPA modal sparepart,
+//                                   tanpa ubah/hapus data master, tanpa hapus data
+//   - mekanik                     : hanya membaca data miliknya sendiri
+//  Publik (tanpa login): buat booking, baca profil bengkel, buka 1 kwitansi via ID acak.
 // =============================================================
 service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() { return request.auth != null; }
-    // Super Admin (pemilik) — email harus sama dengan SUPERADMIN_EMAIL di firebase-config.js
     function isSuper() {
       return signedIn() && request.auth.token.email == 'autosepakat191126@gmail.com'
         && request.auth.token.firebase.sign_in_provider == 'password';
     }
-    function isStaff() {
-      return isSuper() || (signedIn() && exists(/databases/$(database)/documents/staff/$(request.auth.uid)));
-    }
-    function isAdmin() {
-      return isSuper() || (isStaff() && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.role in ['admin', 'superadmin']);
-    }
+    function hasStaff() { return signedIn() && exists(/databases/$(database)/documents/staff/$(request.auth.uid)); }
+    function me() { return get(/databases/$(database)/documents/staff/$(request.auth.uid)).data; }
+    // staf kantor (Management, Admin, Kasir)
+    function isStaff() { return isSuper() || (hasStaff() && me().role in ['superadmin', 'admin', 'staf']); }
+    function isAdmin() { return isSuper() || (hasStaff() && me().role in ['superadmin', 'admin']); }
+    function isMekanik() { return hasStaff() && me().role == 'mekanik'; }
+    function myMech() { return me().mechanicId; }
+    function onlyChanged(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
 
-    // ---- Staf / hak akses ----
+    // ---- Akun & hak akses ----
     match /staff/{uid} {
       allow read: if signedIn() && (request.auth.uid == uid || isStaff());
-      // role 'superadmin' hanya boleh ditulis oleh Super Admin sendiri
-      allow create, update: if isSuper() || (isAdmin() && request.resource.data.role in ['admin', 'staf']);
-      allow delete: if isSuper() || (isAdmin() && resource.data.role != 'superadmin');
+      allow create, update: if isSuper() || (isAdmin() && request.resource.data.role in ['staf', 'mekanik']);
+      allow delete: if isSuper() || (isAdmin() && resource.data.role in ['staf', 'mekanik']);
     }
 
-    // ---- Profil bengkel (dibaca halaman booking publik) ----
+    // ---- Profil bengkel ----
     match /settings/{id} {
       allow read: if true;
       allow write: if isAdmin();
@@ -58,9 +59,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ---- Kwitansi digital ----
-    // Publik hanya bisa membuka 1 kwitansi bila tahu ID acaknya (dari link WA / QR),
-    // tidak bisa melihat daftar kwitansi.
+    // ---- Kwitansi digital (publik hanya get by ID) ----
     match /receipts/{id} {
       allow get: if true;
       allow list: if isStaff();
@@ -70,17 +69,39 @@ service cloud.firestore {
 
     // ---- Work order ----
     match /orders/{id} {
-      allow read, create, update: if isStaff();
+      allow read: if isStaff() || (isMekanik() && resource.data.mechanicId == myMech());
+      allow create, update: if isStaff();
       allow delete: if isAdmin();
     }
 
+    // ---- Pelanggan & kendaraan (Kasir boleh tambah/ubah, tidak boleh hapus) ----
+    match /customers/{id} { allow read, create, update: if isStaff(); allow delete: if isAdmin(); }
+    match /vehicles/{id}  { allow read, create, update: if isStaff(); allow delete: if isAdmin(); }
+
+    // ---- Sparepart: Kasir hanya boleh mengubah jumlah stok (saat servis selesai) ----
+    match /parts/{id} {
+      allow read: if isStaff();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (isStaff() && onlyChanged(['stok', 'updatedAt']));
+    }
+    // Harga modal: hanya Admin/Management
+    match /partCosts/{id} { allow read, write: if isAdmin(); }
+
     // ---- Data master ----
-    match /customers/{id}  { allow read, write: if isStaff(); }
-    match /vehicles/{id}   { allow read, write: if isStaff(); }
-    match /parts/{id}      { allow read, write: if isStaff(); }
-    match /services/{id}   { allow read, write: if isStaff(); }
-    match /mechanics/{id}  { allow read, write: if isStaff(); }
-    match /expenses/{id}   { allow read, create, update: if isStaff(); allow delete: if isAdmin(); }
-    match /stockLogs/{id}  { allow read, create: if isStaff(); allow update, delete: if isAdmin(); }
+    match /services/{id}  { allow read: if isStaff(); allow write: if isAdmin(); }
+    match /mechanics/{id} {
+      allow read: if isStaff() || (isMekanik() && id == myMech());
+      allow write: if isAdmin();
+    }
+
+    // ---- Keuangan ----
+    match /expenses/{id} {
+      // Kasir hanya bisa membaca pengeluaran yang ia catat sendiri
+      allow read: if isAdmin() || (isStaff() && resource.data.olehUid == request.auth.uid)
+        || (isMekanik() && resource.data.mechanicId == myMech());
+      allow create: if isStaff() && request.resource.data.olehUid == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+    match /stockLogs/{id} { allow read, create: if isAdmin(); allow update, delete: if isAdmin(); }
   }
 }

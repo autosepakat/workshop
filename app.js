@@ -11,6 +11,7 @@ import { loadLibs, buildReceipt, receiptPDF, receiptUrl, receiptFileName, genTok
 import { VERSION, CHANGELOG } from './version.js';
 import { buildXlsx } from './xlsx.js';
 import { mechanicReportPDF } from './pdfreport.js';
+import { GUIDE } from './guide.js';
 import {
   esc, rp, num, sum, pad, dayKey, today, addDays, fmtDate, fmtDT, toLocalInput, timeAgo,
   normPlate, fmtPlate, plateCanon, normHp, waLink, toCSV, download, icon,
@@ -65,12 +66,14 @@ const NAV = [
   ['komisi', 'Komisi Mekanik', 'percent', 'admin'],
   ['aktivitas', 'Aktivitas', 'history', 'admin'],
   ['pengaturan', 'Pengaturan', 'sliders'],
+  ['panduan', 'Panduan', 'help'],
 ];
 const NAV_MEK = [
   ['saya', 'Beranda', 'dashboard'],
   ['pekerjaan', 'Pekerjaan Saya', 'wrench'],
   ['penghasilan', 'Gaji & Komisi', 'wallet'],
   ['akun', 'Akun Saya', 'user'],
+  ['panduan', 'Panduan', 'help'],
 ];
 
 /* =========================================================
@@ -179,13 +182,66 @@ function setBadge(route, n) {
 
 /* ---------- Helper kuota, error & audit ---------- */
 const ACTIVE = ['antri', 'dikerjakan', 'selesai'];
+// Kolom bantu pada work order agar portal mekanik cukup memakai query "sama dengan"
+// (tidak butuh index komposit di Firebase): aktif, bulanMasuk (YYYY-MM), bulanBayar (YYYY-MM)
+const monthOf = (iso) => (iso ? dayKey(iso).slice(0, 7) : '');
+const orderKeys = (o) => ({
+  aktif: ACTIVE.includes(o.status),
+  bulanMasuk: monthOf(o.createdAt || nowISO()),
+  bulanBayar: o.status === 'lunas' ? monthOf(o.paidAt) : '',
+});
+// Daftar bulan "YYYY-MM" dalam rentang tanggal
+function monthsBetween(from, to) {
+  const out = [];
+  let [y, m] = from.slice(0, 7).split('-').map(Number);
+  const [y2, m2] = to.slice(0, 7).split('-').map(Number);
+  while (y < y2 || (y === y2 && m <= m2)) { out.push(`${y}-${String(m).padStart(2, '0')}`); m++; if (m > 12) { m = 1; y++; } if (out.length > 36) break; }
+  return out;
+}
+// Pantau data milik mekanik untuk beberapa bulan sekaligus (realtime), gabungkan hasilnya
+function watchMechMonths(mid, field, months, cb, onErr) {
+  const parts = {};
+  const subs = months.map((mo) => db.watchQ('orders', [['mechanicId', '==', mid], [field, '==', mo]], (rows) => {
+    parts[mo] = rows;
+    if (Object.keys(parts).length === months.length) cb(Object.values(parts).flat());
+  }, onErr));
+  return () => subs.forEach((u) => u?.());
+}
+
+// Rapikan data lama sekali saja (otomatis saat Admin/Management login; kasir sekali per perangkat)
+async function autoMigrate() {
+  if (isMekanik()) return;
+  const VER = 2;
+  try {
+    const m = await db.get('settings', 'migrasi');
+    if ((m?.versi || 0) >= VER) return;
+    if (!isAdmin() && localStorage.getItem('as_mig') === String(VER)) return;
+    let n = 0;
+    for (const o of await db.list('orders')) {
+      const k = orderKeys(o), patch = {};
+      if (o.aktif !== k.aktif) patch.aktif = k.aktif;
+      if ((o.bulanMasuk || '') !== k.bulanMasuk) patch.bulanMasuk = k.bulanMasuk;
+      if ((o.bulanBayar || '') !== k.bulanBayar) patch.bulanBayar = k.bulanBayar;
+      if (!o.nopolKey && o.nopol) patch.nopolKey = normPlate(o.nopol);
+      if (Object.keys(patch).length) { await db.update('orders', o.id, patch); n++; }
+    }
+    for (const v of await db.list('vehicles')) if (!v.nopolKey && v.nopol) { await db.update('vehicles', v.id, { nopolKey: normPlate(v.nopol) }); n++; }
+    for (const c of await db.list('customers')) if (c.namaKey === undefined || c.hpKey === undefined) { await db.update('customers', c.id, custKeys(c)); n++; }
+    if (isAdmin()) await db.set('settings', 'migrasi', { versi: VER, at: nowISO(), oleh: S.staff?.nama || '', jumlah: n });
+    try { localStorage.setItem('as_mig', String(VER)); } catch {}
+    if (n) audit('Perapian data otomatis', `${n} data`);
+  } catch (e) { console.warn('migrasi', e); }
+}
 // "YYYY-MM-DD" (jam lokal) → rentang ISO untuk query Firestore
 const rangeISO = (from, to) => [new Date(from + 'T00:00:00').toISOString(), new Date(to + 'T23:59:59.999').toISOString()];
 // Pesan error; bila Firestore meminta index, tampilkan tombol pembuatnya
 function errHTML(e) {
   const m = String(e?.message || e || 'Terjadi kesalahan');
   const url = (m.match(/https:\/\/console\.firebase\.google\.com\S+/) || [])[0];
-  return `<div class="hint err m">${esc(url ? 'Database perlu index tambahan untuk tampilan ini (sekali saja).' : m)}${url ? `<br><a class="btn sm primary" href="${esc(url)}" target="_blank" rel="noopener">Buat index sekarang</a><br><small>Setelah index aktif (±2–5 menit), muat ulang halaman.</small>` : ''}</div>`;
+  if (!url) return `<div class="hint err m">${esc(m)}</div>`;
+  return `<div class="hint err m idx-hint"><b>Database perlu index tambahan untuk tampilan ini (sekali saja).</b><br>
+    ${isAdmin() ? 'Tombol di bawah membuka Firebase Console — pastikan Anda login dengan akun Google pemilik project.' : 'Minta <b>Management</b> membuat index ini di Firebase Console (lihat menu Panduan › Masalah umum).'}
+    <br><a class="btn sm primary" href="${esc(url)}" target="_blank" rel="noopener">Buat index sekarang</a><br><small>Setelah index aktif (±2–5 menit), muat ulang halaman.</small></div>`;
 }
 // Jejak aktivitas: dicatat diam-diam, tidak bisa diubah/dihapus siapa pun
 function audit(aksi, target = '', detail = '') {
@@ -401,6 +457,7 @@ async function start() {
     catch { S.settings = { ...DEFAULT_SETTINGS }; }
     showApp();
     router();
+    setTimeout(autoMigrate, 1500);
     if (!sessionStorage.getItem('as_in_' + user.uid)) { try { sessionStorage.setItem('as_in_' + user.uid, '1'); } catch {} audit('Masuk aplikasi', roleLabel(S.staff.role), deviceName()); }
   });
 }
@@ -423,11 +480,16 @@ const routes = {
   pengeluaran: pageExpenses,
   komisi: pageKomisi,
   aktivitas: pageAudit,
+  panduan: pageGuide,
   pengaturan: pageSettings,
 };
 const navOf = { order: 'servis', 'servis-baru': 'servis' };
 
-const routesMek = { saya: pageMekHome, pekerjaan: pageMekJobs, penghasilan: pageMekPay, akun: pageMekAccount };
+const routesMek = { saya: pageMekHome, pekerjaan: pageMekJobs, penghasilan: pageMekPay, akun: pageMekAccount, panduan: pageGuide };
+// Tombol "?" di pojok atas → bagian panduan yang sesuai halaman
+const HELP_OF = { dashboard: 'dashboard', servis: 'servis', 'servis-baru': 'servis', order: 'servis', booking: 'booking', pelanggan: 'pelanggan',
+  sparepart: 'sparepart', jasa: 'jasa', mekanik: 'mekanik-admin', laporan: 'laporan', pengeluaran: 'pengeluaran', komisi: 'komisi', aktivitas: 'aktivitas',
+  saya: 'mek-beranda', pekerjaan: 'mek-pekerjaan', penghasilan: 'mek-gaji', akun: 'akun' };
 async function router() {
   S.unsub?.(); S.unsub = null;
   const table = isMekanik() ? routesMek : routes;
@@ -435,6 +497,8 @@ async function router() {
   const [r, param] = (location.hash.slice(1) || home).split('/');
   const fn = table[r] || table[home];
   const active = navOf[r] || (table[r] ? r : home);
+  const hb = $('#helpBtn');
+  if (hb) { const sec = r === 'pengaturan' ? (isAdmin() ? 'pengaturan' : 'akun') : HELP_OF[r] || ''; hb.href = '#panduan' + (sec ? '/' + sec : ''); hb.hidden = r === 'panduan'; }
   $$('#nav a').forEach((a) => a.classList.toggle('active', a.dataset.r === active));
   closeDrawer();
   $('#topActions').innerHTML = '';
@@ -718,6 +782,7 @@ async function pageOrderNew() {
         vehicleId, nopol, nopolKey: normPlate(nopol), kendaraan: `${d.merk} ${d.tipe}`.trim(), km: d.km || 0, keluhan: d.keluhan,
         mechanicId: mech?.id || '', mechanicNama: mech?.nama || '', estimasi: d.estimasi ? new Date(d.estimasi).toISOString() : '',
         items: [], diskon: 0, total: 0, stokDipotong: false, bookingId: pre.bookingId || '', dibuatOleh: S.staff?.nama || S.user.email,
+        ...orderKeys({ status: 'antri', createdAt: nowISO() }),
       };
       const id = await db.add('orders', order);
       if (pre.bookingId) await db.update('bookings', pre.bookingId, { status: 'diproses', orderId: id });
@@ -755,6 +820,9 @@ async function pageOrder(id) {
   };
   const setStatus = async (status, extra = {}) => {
     const patch = { status, ...extra, total: calc().total };
+    const k = orderKeys({ ...o, ...patch });
+    patch.aktif = k.aktif; patch.bulanBayar = k.bulanBayar;
+    if (!o.bulanMasuk) patch.bulanMasuk = k.bulanMasuk;
     await db.update('orders', id, patch);
     Object.assign(o, patch);
     refreshBadges();
@@ -1596,6 +1664,8 @@ const EXP_CATS = ['Gaji Karyawan', 'Komisi Mekanik', 'Pembelian Sparepart', 'Lis
 // Tidak mengurangi laba bersih secara langsung: belanja stok sudah dihitung lewat modal sparepart terjual,
 // komisi sudah dihitung otomatis dari transaksi.
 const NON_OPS = ['Pembelian Sparepart', 'Komisi Mekanik'];
+// Kategori yang dicatat OTOMATIS oleh aplikasi — tidak bisa dipilih saat input manual (cegah dobel catat)
+const AUTO_CATS = NON_OPS;
 const EXP_FIELDS = [
   { name: 'tanggal', label: 'Tanggal', type: 'date', required: true },
   { name: 'kategori', label: 'Kategori', type: 'select', options: EXP_CATS },
@@ -1616,7 +1686,14 @@ async function pageExpenses() {
     rows = own || await db.find('expenses', [['tanggal', '>=', from], ['tanggal', '<=', to]]);
     loadedKey = from + to;
   };
-  const fields = [...EXP_FIELDS, ...(isAdmin() ? [{ name: 'mechanicId', label: 'Untuk mekanik (gaji/komisi, opsional)', type: 'select', full: true, options: [['', '— Bukan pembayaran mekanik —'], ...mechanics.map((m) => [m.id, m.nama])] }] : [])];
+  const fieldsFor = (row) => {
+    const cats = row && AUTO_CATS.includes(row.kategori) ? EXP_CATS : EXP_CATS.filter((c) => !AUTO_CATS.includes(c));
+    return EXP_FIELDS.map((f) => (f.name === 'kategori' ? { ...f, options: cats } : f))
+      .concat(isAdmin() ? [{ name: 'mechanicId', label: 'Untuk mekanik (gaji, opsional)', type: 'select', full: true, options: [['', '— Bukan pembayaran mekanik —'], ...mechanics.map((m) => [m.id, m.nama])] }] : []);
+  };
+  const autoNote = `<div class="hint auto-note">${icon('alert')}<div><b>Tidak perlu diinput di sini:</b><br>
+    • <b>Belanja sparepart</b> → otomatis tercatat saat ${isAdmin() ? '<a href="#sparepart">Sparepart › +Stok</a>' : 'Admin menambah stok (serahkan nota toko ke Admin)'}.<br>
+    • <b>Komisi mekanik</b> → otomatis tercatat saat ${isAdmin() ? '<a href="#komisi">Komisi Mekanik › Bayar</a>' : 'Admin membayar komisi'}.</div></div>`;
   view.innerHTML = periodPicker('today') + `
     <div class="toolbar"><div class="search">${icon('search')}<input id="q" type="search" placeholder="Cari keterangan…"></div>
       <select id="fCat" class="inline-select"><option value="">Semua kategori</option>${EXP_CATS.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
@@ -1648,7 +1725,7 @@ async function pageExpenses() {
     ], f) : empty('Belum ada pengeluaran pada periode ini.');
   };
   const openForm = (row) => modal({
-    title: row ? 'Ubah Pengeluaran' : 'Catat Pengeluaran', body: fieldsHTML(fields, row || { tanggal: today() }),
+    title: row ? 'Ubah Pengeluaran' : 'Catat Pengeluaran', body: (row ? '' : autoNote) + fieldsHTML(fieldsFor(row), row || { tanggal: today() }),
     onSubmit: async (d) => {
       if (d.mechanicId !== undefined) d.mechanicNama = mechanics.find((m) => m.id === d.mechanicId)?.nama || '';
       if (row) { await db.update('expenses', row.id, d); Object.assign(row, d); }
@@ -1839,22 +1916,22 @@ async function pageMekHome() {
   const jam = new Date().getHours();
   view.innerHTML = `<div class="greet"><h2>${jam < 11 ? 'Selamat pagi' : jam < 15 ? 'Selamat siang' : jam < 18 ? 'Selamat sore' : 'Selamat malam'}, ${esc(mech.nama.split(' ')[0])}</h2>
     <p class="muted">${new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></div><div id="mh"><div class="loading"><div class="spinner"></div></div></div>`;
-  const [m0, m1] = rangeISO(first, t);
+  const thisMonth = t.slice(0, 7);
   // Realtime hanya untuk pekerjaan aktif; transaksi lunas bulan ini dibaca per pembaruan
-  S.unsub = db.watchQ('orders', [['mechanicId', '==', mech.id], ['status', 'in', ACTIVE]], async (activeRows) => {
+  S.unsub = db.watchQ('orders', [['mechanicId', '==', mech.id], ['aktif', '==', true]], async (activeRows) => {
     const box = $('#mh'); if (!box) return;
-    let monthRows = [];
-    try { monthRows = await db.find('orders', [['mechanicId', '==', mech.id], ['paidAt', '>=', m0], ['paidAt', '<=', m1]]); }
-    catch (e) { box.innerHTML = errHTML(e); return; }
+    let monthRows = [], idxErr = null;
+    try { monthRows = await db.find('orders', [['mechanicId', '==', mech.id], ['bulanBayar', '==', thisMonth]]); }
+    catch (e) { idxErr = e; }
     const orders = [...activeRows, ...monthRows.filter((o) => !activeRows.some((x) => x.id === o.id))];
     const d = mechData(mech, first, t, orders, []);
     const aktif = orders.filter((o) => ['antri', 'dikerjakan'].includes(o.status)).sort((a, b) => (a.status === 'dikerjakan' ? -1 : 1) - (b.status === 'dikerjakan' ? -1 : 1) || (a.createdAt || '').localeCompare(b.createdAt || ''));
     const siap = orders.filter((o) => o.status === 'selesai');
     const hariIni = orders.filter((o) => ['selesai', 'lunas'].includes(o.status) && dayKey(o.selesaiAt || o.paidAt) === t);
     const recent = orders.filter((o) => o.status === 'lunas').sort((a, b) => (b.paidAt || '').localeCompare(a.paidAt || '')).slice(0, 6);
-    box.innerHTML = `
+    box.innerHTML = (idxErr ? errHTML(idxErr) : '') + `
       <div class="kpis">
-        ${kpi('Komisi bulan ini', rp(d.summary.komisi), 'percent', `${d.summary.unit} unit lunas`, true)}
+        ${kpi('Komisi bulan ini', idxErr ? '–' : rp(d.summary.komisi), 'percent', idxErr ? 'gagal memuat, coba muat ulang' : `${d.summary.unit} unit lunas`, true)}
         ${kpi('Sedang dikerjakan', aktif.filter((o) => o.status === 'dikerjakan').length, 'wrench', `${aktif.filter((o) => o.status === 'antri').length} antre untuk Anda`)}
         ${kpi('Selesai hari ini', hariIni.length, 'check', `${siap.length} menunggu diambil`)}
         ${kpi('Perkiraan penghasilan', rp(d.summary.gajiPokok + d.summary.komisi), 'wallet', 'gaji pokok + komisi bulan ini')}
@@ -1896,8 +1973,8 @@ async function pageMekJobs() {
   $('#tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; draw(); } };
   const sub = () => {
     S.unsub?.();
-    const [a0, a1] = rangeISO($('#dFrom').value, $('#dTo').value);
-    S.unsub = db.watchQ('orders', [['mechanicId', '==', mech.id], ['createdAt', '>=', a0], ['createdAt', '<=', a1]], (list) => { orders = list; draw(); }, (e) => { if ($('#list')) $('#list').innerHTML = errHTML(e); });
+    const ms = monthsBetween($('#dFrom').value, $('#dTo').value);
+    S.unsub = watchMechMonths(mech.id, 'bulanMasuk', ms, (list) => { orders = list; draw(); }, (e) => { if ($('#list')) $('#list').innerHTML = errHTML(e); });
   };
   bindPeriod(sub);
   // buka detail tanpa pindah halaman
@@ -1965,8 +2042,8 @@ async function pageMekPay() {
   };
   const sub = () => {
     S.unsub?.();
-    const [a0, a1] = rangeISO($('#dFrom').value, $('#dTo').value);
-    S.unsub = db.watchQ('orders', [['mechanicId', '==', mech.id], ['paidAt', '>=', a0], ['paidAt', '<=', a1]], (list) => { orders = list; draw(); }, (e) => { if ($('#mp')) $('#mp').innerHTML = errHTML(e); });
+    const ms = monthsBetween($('#dFrom').value, $('#dTo').value);
+    S.unsub = watchMechMonths(mech.id, 'bulanBayar', ms, (list) => { orders = list; draw(); }, (e) => { if ($('#mp')) $('#mp').innerHTML = errHTML(e); });
   };
   bindPeriod(sub);
   $('#pdfBtn').onclick = (e) => downloadMechPDF(mech, $('#dFrom').value, $('#dTo').value, orders, exps, e.currentTarget);
@@ -2023,6 +2100,48 @@ async function pageAudit() {
   $('#q').oninput = draw; $('#fUser').onchange = draw; $('#fRisk').onchange = draw;
   bindPeriod(draw);
   draw();
+}
+
+/* =========================================================
+   PANDUAN PENGGUNAAN (sesuai peran yang login)
+   ========================================================= */
+function guideFor() {
+  const ok = (roles) => roles.includes('all') || (isMekanik() ? roles.includes('mekanik') : roles.includes('office') || (isAdmin() && roles.includes('admin')) || (isKasir() && roles.includes('kasir')));
+  return GUIDE.filter((g) => ok(g.roles));
+}
+function guideHTML(g, open = false) {
+  const tmp = document.createElement('div');
+  tmp.innerHTML = g.html;
+  if (!isAdmin()) tmp.querySelectorAll('[data-role="admin"]').forEach((el) => el.remove());
+  return `<details class="g-sec" id="g-${g.id}" ${open ? 'open' : ''}><summary>${icon(g.icon)}<span>${esc(g.title)}</span>${icon('back')}</summary><div class="g-body">${tmp.innerHTML}</div></details>`;
+}
+async function pageGuide(sec) {
+  setTitle('Panduan', `<button class="btn" id="gPrint">${icon('printer')}<span>Cetak / PDF</span></button>`);
+  const list = guideFor();
+  view.innerHTML = `
+    <div class="g-intro card">
+      <div>${icon('help')}</div>
+      <div><h2>Panduan ${isMekanik() ? 'Mekanik' : roleLabel(S.staff?.role)}</h2>
+      <p class="muted small">Ketuk judul untuk membuka. Tombol <b>?</b> di pojok kanan atas setiap halaman langsung membuka panduan halaman tersebut.</p></div>
+    </div>
+    <div class="toolbar"><div class="search">${icon('search')}<input id="gq" type="search" placeholder="Cari di panduan, mis. stok, kwitansi, komisi…"></div>
+      <button class="btn sm" id="gAll">Buka semua</button></div>
+    <div id="gList" class="g-list">${list.map((g, i) => guideHTML(g, g.id === sec || (!sec && i === 0))).join('')}</div>
+    <p class="muted small center">AutoSepakat Workshop v${VERSION} · Copyright © SRISP 2026</p>`;
+  if (sec) setTimeout(() => $('#g-' + sec)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+  $('#gq').oninput = (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    $$('.g-sec').forEach((d) => { const hit = !q || d.textContent.toLowerCase().includes(q); d.hidden = !hit; if (q && hit) d.open = true; });
+  };
+  $('#gAll').onclick = (e) => { const open = e.target.textContent === 'Buka semua'; $$('.g-sec').forEach((d) => (d.open = open)); e.target.textContent = open ? 'Tutup semua' : 'Buka semua'; };
+  $('#gPrint').onclick = () => {
+    $('#print-area').innerHTML = `<div class="guide-print"><div class="gp-head"><img src="logo.png" alt=""><div><b>PANDUAN PENGGUNAAN</b><br>${esc(S.settings.nama || 'AutoSepakat Workshop')} · Peran: ${isMekanik() ? 'Mekanik' : roleLabel(S.staff?.role)} · v${VERSION}</div></div>
+      ${list.map((g) => { const t = document.createElement('div'); t.innerHTML = g.html; if (!isAdmin()) t.querySelectorAll('[data-role="admin"]').forEach((el) => el.remove()); return `<section><h3>${esc(g.title)}</h3>${t.innerHTML}</section>`; }).join('')}
+      <p class="gp-foot">Copyright © SRISP 2026</p></div>`;
+    const img = $('#print-area img');
+    const go = () => setTimeout(() => window.print(), 80);
+    img.complete ? go() : (img.onload = img.onerror = go);
+  };
 }
 
 /* =========================================================
@@ -2256,7 +2375,6 @@ async function pageSettings() {
       ${isAdmin() ? `<section class="card"><h2>Data & Cadangan</h2>
         <p class="muted small">Unduh seluruh data bengkel dalam format JSON sebagai cadangan. (Membaca semua data — cukup seminggu sekali.)</p>
         <div class="btn-row wrap"><button class="btn" id="backup">${icon('download')}Unduh cadangan (JSON)</button>
-        ${isSuper() ? `<button class="btn" id="reindex">${icon('search')}Perbarui indeks pencarian</button>` : ''}
         ${db.demo ? `<button class="btn ghost danger" id="resetDemo">${icon('undo')}Reset data demo</button>` : ''}</div></section>` : ''}
       <section class="card about"><img src="logo-dark.png" alt=""><p class="muted small">AutoSepakat Workshop v2.0<br>${db.demo ? 'Mode demo (localStorage)' : 'Terhubung ke Firebase'}<br>Copyright © SRISP 2026</p></section>
     </div>
@@ -2328,17 +2446,6 @@ async function pageSettings() {
     for (const c of cols) out[c] = await db.list(c).catch(() => []);
     audit('Unduh cadangan data');
     download(`backup-autosepakat-${today()}.json`, JSON.stringify(out, null, 2), 'application/json', false);
-  });
-  $('#reindex')?.addEventListener('click', async (e) => {
-    if (!(await confirmBox('Lengkapi indeks pencarian untuk data lama (no. polisi, no. HP, nama)? Proses ini membaca seluruh data sekali — cukup dilakukan sekali setelah update.', 'Mulai'))) return;
-    const btn = e.currentTarget; btn.disabled = true; let n = 0;
-    try {
-      for (const o of await db.list('orders')) if (!o.nopolKey && o.nopol) { await db.update('orders', o.id, { nopolKey: normPlate(o.nopol) }); n++; }
-      for (const v of await db.list('vehicles')) if (!v.nopolKey && v.nopol) { await db.update('vehicles', v.id, { nopolKey: normPlate(v.nopol) }); n++; }
-      for (const c of await db.list('customers')) if (c.namaKey === undefined || c.hpKey === undefined) { await db.update('customers', c.id, custKeys(c)); n++; }
-      audit('Perbarui indeks pencarian', `${n} data`);
-      toast(`Selesai — ${n} data diperbarui`);
-    } catch (err) { toast(err.message, 'err'); } finally { btn.disabled = false; }
   });
   $('#resetDemo')?.addEventListener('click', async () => {
     if (!(await confirmBox('Kembalikan semua data demo ke kondisi awal?', 'Reset', true))) return;

@@ -607,3 +607,53 @@ body.public { min-height: 100vh; display: flex; flex-direction: column; }
 @media (max-width: 520px) { .notif-ask { grid-template-columns: auto 1fr auto; } .notif-ask .btn { grid-column: 1 / -1; } }
 .notif-list { margin: 10px 0 0; padding-left: 18px; font-size: 12px; color: var(--text-2); display: grid; gap: 4px; }
 .hint.m a { color: var(--red-2); font-weight: 600; }
+
+/* ---------- Panduan ---------- */
+.help-btn { color: var(--text-2); border: 1px solid var(--line); text-decoration: none; }
+.g-intro { display: flex; gap: 14px; align-items: center; margin-bottom: 14px; border-left: 4px solid var(--red); }
+.g-intro > div:first-child svg.i { width: 36px; height: 36px; color: var(--red-2); }
+.g-intro h2 { margin: 0 0 2px; }
+.g-intro h2::after { display: none; }
+.g-intro p { margin: 0; }
+.g-list { display: grid; gap: 8px; margin-bottom: 18px; }
+.g-sec { background: linear-gradient(180deg, var(--panel), var(--card-b)); border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; }
+.g-sec[open] { border-color: var(--line); }
+.g-sec summary { display: flex; align-items: center; gap: 12px; padding: 14px 16px; cursor: pointer; list-style: none; font-family: var(--head); font-style: italic; font-weight: 800; font-size: 18px; text-transform: uppercase; letter-spacing: .02em; }
+.g-sec summary::-webkit-details-marker { display: none; }
+.g-sec summary > svg.i:first-child { color: var(--red-2); width: 20px; height: 20px; }
+.g-sec summary span { flex: 1; }
+.g-sec summary > svg.i:last-child { transform: rotate(-90deg); transition: transform .15s; color: var(--muted); }
+.g-sec[open] summary > svg.i:last-child { transform: rotate(90deg); }
+.g-sec[open] summary { border-bottom: 1px solid var(--line-2); }
+.g-body { padding: 4px 18px 16px; font-size: 14px; line-height: 1.6; color: var(--text-2); }
+.g-body h4 { font-family: var(--head); font-style: italic; text-transform: uppercase; font-size: 15px; color: var(--text); margin: 16px 0 6px; }
+.g-body b { color: var(--text); }
+.g-body a { color: var(--red-2); font-weight: 600; }
+.g-body ol, .g-body ul { padding-left: 20px; margin: 8px 0; }
+.g-body li { margin: 4px 0; }
+.g-body ol.flow { counter-reset: f; list-style: none; padding: 0; display: grid; gap: 8px; }
+.g-body ol.flow li { counter-increment: f; position: relative; display: block; padding: 10px 12px 10px 50px; background: var(--panel-2); border-radius: 4px; margin: 0; min-height: 46px; }
+.g-body ol.flow li::before { content: counter(f); position: absolute; left: 12px; top: 10px; display: grid; place-items: center; width: 26px; height: 26px; background: var(--red); color: #fff; font-family: var(--head); font-weight: 800; clip-path: var(--cut); }
+.g-body .tip { padding: 10px 12px; background: var(--red-soft); border-left: 3px solid var(--red); border-radius: 0 4px 4px 0; font-size: 13px; }
+.g-tbl { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; display: block; overflow-x: auto; }
+.g-tbl th { text-align: left; background: var(--th-bg); color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; padding: 8px 10px; white-space: nowrap; }
+.g-tbl td { padding: 8px 10px; border-bottom: 1px solid var(--line-2); vertical-align: top; }
+.auto-note { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 4px; }
+.auto-note svg.i { color: var(--warn); flex: none; margin-top: 2px; }
+.auto-note a { color: var(--red-2); font-weight: 600; }
+/* cetak panduan */
+.guide-print { font: 11px/1.5 var(--body); color: #000; background: #fff; }
+.guide-print .gp-head { display: flex; gap: 14px; align-items: center; border-bottom: 2px solid #000; padding-bottom: 8px; margin-bottom: 10px; }
+.guide-print .gp-head img { width: 150px; }
+.guide-print section { break-inside: avoid-page; margin-bottom: 12px; }
+.guide-print h3 { font-family: var(--head); font-size: 15px; border-left: 4px solid #e10600; padding-left: 8px; margin: 12px 0 6px; color: #000; }
+.guide-print h4 { margin: 8px 0 4px; font-size: 12px; }
+.guide-print .tip { background: #fdeceb; padding: 6px 8px; }
+.guide-print table { border-collapse: collapse; width: 100%; }
+.guide-print th, .guide-print td { border: 1px solid #bbb; padding: 4px 6px; text-align: left; vertical-align: top; }
+.guide-print a { color: #000; text-decoration: none; }
+.guide-print .gp-foot { text-align: center; color: #666; font-size: 9px; margin-top: 16px; }
+
+.hint a.btn, .hint.m a.btn { color: #fff; }
+.idx-hint { line-height: 1.6; }
+.idx-hint .btn { margin: 8px 0 4px; }

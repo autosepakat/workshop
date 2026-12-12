@@ -1,4 +1,4 @@
-# AutoSepakat Workshop v2.4
+# AutoSepakat Workshop v2.4.3
 
 Alamat aplikasi: **https://autosepakat.web.id**
 
@@ -156,13 +156,7 @@ Klik nomor versi di samping copyright (bawah layar) untuk melihat riwayat peruba
 ## Pembaruan v2.4 — langkah setelah upload
 
 1. **Firestore › Rules** → tempel ulang isi `firestore.rules` → **Publish**.
-2. Login **Management** → **Pengaturan › Data & Cadangan › Perbarui indeks pencarian** (sekali saja). Ini melengkapi data lama agar bisa dicari lewat no. polisi / no. HP / nama.
-3. **Index portal mekanik** (sekali saja). Saat mekanik pertama kali membuka *Pekerjaan Saya* atau *Gaji & Komisi*, layar akan menampilkan tombol **Buat index sekarang** → ketuk → **Create** → tunggu 2–5 menit. Atau buat manual di **Firestore › Indexes › Composite › Create index**:
-
-   | Collection | Field 1 | Field 2 |
-   |---|---|---|
-   | `orders` | `mechanicId` Ascending | `paidAt` Ascending |
-   | `orders` | `mechanicId` Ascending | `createdAt` Ascending |
+2. Selesai. Perapian data lama (pencarian no. polisi/HP/nama & data portal mekanik) berjalan **otomatis** saat Management/Admin login pertama kali setelah update. Tidak ada index database yang perlu dibuat.
 
 ### Hemat kuota Firebase
 Data dibaca **per periode** (default *Hari ini*; tombol 7 hari / Bulan ini / Bulan lalu / tanggal custom). Antrean aktif dibaca berdasarkan status, angka badge dihitung tanpa membaca isi data, daftar pelanggan menampilkan 50 terbaru + pencarian. Untuk mencari motor lama: ketik no. polisi di menu **Servis** lalu tekan **Cari no. polisi di semua tanggal**.
@@ -206,3 +200,8 @@ https://www.autosepakat.web.id/*
 https://autosepakat-5d3e7.firebaseapp.com/*
 ```
 (Tambahkan juga alamat `...github.io/*` bila masih dipakai.) Simpan, lalu tes login & booking.
+
+## Panduan penggunaan (v2.4.1)
+Menu **Panduan** di aplikasi berisi cara pakai setiap menu, disesuaikan dengan peran yang login (Management/Admin, Kasir, Mekanik). Tombol **?** di pojok kanan atas setiap halaman langsung membuka panduan halaman tersebut. Tombol **Cetak / PDF** di halaman Panduan untuk membagikan panduan ke staf.
+
+**Pengeluaran:** kategori *Pembelian Sparepart* dan *Komisi Mekanik* tidak bisa dipilih saat input manual — keduanya tercatat otomatis lewat **Sparepart › +Stok** dan **Komisi Mekanik › Bayar**, sehingga tidak ada pencatatan ganda.

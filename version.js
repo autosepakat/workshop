@@ -1,6 +1,18 @@
 // Riwayat versi — AutoSepakat Workshop · Copyright © SRISP 2026
-export const VERSION = '2.4.0';
+export const VERSION = '2.4.3';
 export const CHANGELOG = [
+  { v: '2.4.3', d: '12 Des 2026', items: [
+    'Portal mekanik tidak lagi membutuhkan pengaturan index database — langsung berfungsi',
+    'Perapian data lama berjalan otomatis saat Admin/Management login (tanpa tombol)',
+  ] },
+  { v: '2.4.2', d: '12 Des 2026', items: [
+    'Beranda mekanik tetap menampilkan pekerjaan aktif walau index database belum dibuat',
+    'Pesan & tombol "Buat index" lebih jelas dan terbaca',
+  ] },
+  { v: '2.4.1', d: '12 Des 2026', items: [
+    'Menu Panduan sesuai peran + tombol ? di setiap halaman, bisa dicetak / disimpan PDF',
+    'Pengeluaran: kategori Pembelian Sparepart & Komisi Mekanik tidak bisa diinput manual (tercatat otomatis) agar tidak dobel',
+  ] },
   { v: '2.4.0', d: '12 Des 2026', items: [
     'Hemat kuota: data dibaca per periode (default hari ini), antrean dibaca per status, badge dihitung tanpa membaca isi data',
     'Pelanggan: 50 terbaru + pencarian no. polisi / no. HP / nama; cari motor di semua tanggal dari menu Servis',

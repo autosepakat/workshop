@@ -126,7 +126,7 @@ async function createFirebase() {
 /* =========================================================
    MODE DEMO (localStorage)
    ========================================================= */
-const KEY = 'autosepakat_demo_v3';
+const KEY = 'autosepakat_demo_v4';
 const AUTH_KEY = 'autosepakat_demo_user';
 const rid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
@@ -283,6 +283,9 @@ function seedData() {
       Object.assign(o, { paidAt: paid, metodeBayar: extra.metode || 'Tunai', dibayar: Math.ceil(total / 10000) * 10000, kasir: 'Admin Demo' });
       o.kembali = o.dibayar - total;
     }
+    o.aktif = ['antri', 'dikerjakan', 'selesai'].includes(status);
+    o.bulanMasuk = created.slice(0, 7);
+    o.bulanBayar = status === 'lunas' ? o.paidAt.slice(0, 7) : '';
     put('orders', id, o, created);
   };
   mk('a01', 'c4', 'v4', 'm1', 'lunas', at(13, 9), [['s9'], ['s3'], ['p1']], { km: 48210, keluhan: 'Mesin berisik, ganti oli' });

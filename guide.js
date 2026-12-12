@@ -1,0 +1,283 @@
+// Panduan penggunaan — AutoSepakat Workshop · Copyright © SRISP 2026
+// roles: 'office' = Management/Admin/Kasir, 'admin' = Management/Admin, 'kasir', 'mekanik', 'all'
+export const GUIDE = [
+  {
+    id: 'mulai', title: 'Alur kerja harian (mulai di sini)', icon: 'play', roles: ['office'],
+    html: `
+    <p>Urutan kerja servis dari motor datang sampai pelanggan pulang:</p>
+    <ol class="flow">
+      <li><b>Motor datang / booking</b> — buka <a href="#servis-baru">Servis Baru</a>, atau dari <a href="#booking">Booking</a> tekan <i>Buat Work Order</i>.</li>
+      <li><b>Isi data</b> — ketik no. polisi; jika motor pernah servis, data motor & pemilik terisi otomatis. Isi keluhan & pilih mekanik.</li>
+      <li><b>Mulai Kerjakan</b> — status jadi <i>Dikerjakan</i>. Tambahkan <b>jasa</b> & <b>sparepart</b> yang dipakai.</li>
+      <li><b>Tandai Selesai</b> — stok sparepart terpotong otomatis. Kirim kabar via tombol <i>Kabari Pelanggan (WA)</i>.</li>
+      <li><b>Terima Pembayaran</b> — pilih metode, isi uang diterima, simpan. Status jadi <i>Lunas</i>.</li>
+      <li><b>Kwitansi</b> — langsung muncul pilihan: kirim ke WhatsApp pelanggan, bagikan PDF, unduh, atau cetak.</li>
+    </ol>
+    <p class="tip">Semua langkah di atas tercatat di Jejak Aktivitas (siapa & jam berapa).</p>`,
+  },
+  {
+    id: 'dashboard', title: 'Dashboard', icon: 'dashboard', roles: ['office'],
+    html: `
+    <ul>
+      <li><b>Pendapatan hari ini</b> — total transaksi yang sudah lunas hari ini.</li>
+      <li><b>Motor masuk hari ini</b> — jumlah work order yang dibuat hari ini.</li>
+      <li><b>Di bengkel sekarang</b> — motor yang masih antri, dikerjakan, atau selesai tapi belum dibayar/diambil.</li>
+      <li><b>Booking baru</b> — booking online yang belum ditindaklanjuti.</li>
+      <li><b>Antrean Bengkel</b> — ketuk salah satu motor untuk membuka work order-nya.</li>
+      <li><b>Stok Menipis</b> — sparepart yang stoknya sudah di bawah batas minimum.</li>
+    </ul>`,
+  },
+  {
+    id: 'servis', title: 'Servis (Work Order)', icon: 'wrench', roles: ['office'],
+    html: `
+    <h4>Membuat work order</h4>
+    <ol>
+      <li>Tekan <b>Servis Baru</b>.</li>
+      <li>Ketik <b>no. polisi</b> lalu pindah kolom. Jika terdaftar, muncul keterangan hijau berisi pemilik & riwayat servis terakhir.</li>
+      <li>Isi nama & no. WhatsApp (untuk kirim kwitansi), keluhan, mekanik, dan estimasi selesai (opsional).</li>
+      <li>Tekan <b>Buat Work Order</b>. Motor baru & pelanggan baru otomatis didaftarkan.</li>
+    </ol>
+    <h4>Menambah pekerjaan</h4>
+    <ul>
+      <li><b>+ Jasa</b> — pilih dari Daftar Jasa (harga otomatis).</li>
+      <li><b>+ Sparepart</b> — cari & pilih, isi jumlah. Jika stok kurang, muncul peringatan.</li>
+      <li>Jumlah (qty) bisa diubah langsung di tabel; tombol tempat sampah untuk menghapus item.</li>
+    </ul>
+    <h4>Status & tombol</h4>
+    <table class="g-tbl"><tr><th>Status</th><th>Arti</th><th>Tombol yang tersedia</th></tr>
+      <tr><td>Antri</td><td>Menunggu dikerjakan</td><td>Mulai Kerjakan, Batalkan WO</td></tr>
+      <tr><td>Dikerjakan</td><td>Sedang dikerjakan mekanik</td><td>Tandai Selesai, Cetak Estimasi</td></tr>
+      <tr><td>Selesai</td><td>Motor siap diambil, stok sudah terpotong</td><td>Terima Pembayaran, Kabari Pelanggan (WA), Cetak Tagihan, Buka Kembali</td></tr>
+      <tr><td>Lunas</td><td>Sudah dibayar</td><td>Kwitansi PDF & WhatsApp, Cetak Nota</td></tr>
+      <tr><td>Batal</td><td>Dibatalkan</td><td>Aktifkan Lagi</td></tr></table>
+    <p class="tip"><b>Buka Kembali</b> (dari status Selesai) mengembalikan stok sparepart dan membuka kembali item agar bisa diubah.</p>
+    <h4>Mencari data servis</h4>
+    <ul>
+      <li>Tab <b>Aktif / Antri / Dikerjakan / Selesai</b> selalu menampilkan semua motor yang masih di bengkel.</li>
+      <li>Tab <b>Lunas / Batal / Semua</b> menampilkan data <b>per periode</b> (default hari ini). Tekan <i>7 hari</i>, <i>Bulan ini</i>, atau pilih tanggal untuk melihat lebih jauh.</li>
+      <li>Cari motor lama: ketik no. polisi di kotak cari, lalu tekan <b>Cari no. polisi di semua tanggal</b>.</li>
+    </ul>`,
+  },
+  {
+    id: 'bayar', title: 'Pembayaran & Kwitansi', icon: 'cash', roles: ['office'],
+    html: `
+    <ol>
+      <li>Di work order berstatus <i>Selesai</i>, tekan <b>Terima Pembayaran</b>.</li>
+      <li>Pilih metode (Tunai / Transfer / QRIS / Debit). Untuk tunai, isi uang diterima atau tekan tombol nominal cepat — kembalian dihitung otomatis.</li>
+      <li>Tekan <b>Simpan — Lunas</b>. Kwitansi digital langsung dibuat.</li>
+    </ol>
+    <h4>Pilihan kwitansi</h4>
+    <ul>
+      <li><b>Kirim ke WhatsApp</b> — membuka WA ke nomor pelanggan berisi link kwitansi (pelanggan bisa unduh PDF).</li>
+      <li><b>Bagikan file PDF</b> — pilih WhatsApp lalu kontak pelanggan untuk mengirim file PDF-nya.</li>
+      <li><b>Unduh PDF</b> / <b>Cetak nota</b>.</li>
+    </ul>
+    <p>Kwitansi berisi nomor, tanggal lengkap, terbilang, cap LUNAS, watermark logo, QR code verifikasi & barcode. Pelanggan yang memindai QR akan melihat kwitansi asli dari database.</p>
+    <p>Kwitansi bisa dibuka lagi kapan saja dari work order berstatus Lunas → <b>Kwitansi PDF & WhatsApp</b>.</p>
+    <h4>Salah input pembayaran?</h4>
+    <ul>
+      <li><b>Admin/Management</b>: tekan <b>Batalkan Pembayaran</b> → status kembali Selesai & kwitansi dibatalkan → perbaiki → bayar ulang.</li>
+      <li><b>Kasir</b>: hubungi Admin.</li>
+      <li><b>Management</b> dapat <b>Hapus WO</b> permanen (stok kembali, jasa & kwitansi ikut terhapus).</li>
+    </ul>`,
+  },
+  {
+    id: 'booking', title: 'Booking Online & Notifikasi', icon: 'calendar', roles: ['office'],
+    html: `
+    <ul>
+      <li>Bagikan link booking (tombol <b>Salin link booking</b>) ke WhatsApp, Instagram, atau Google Maps. Pelanggan mengisi nama, no. WA, no. polisi, tanggal & jam.</li>
+      <li>Satu no. HP hanya bisa booking sekali per tanggal (mencegah dobel/spam).</li>
+      <li>Tab <b>Perlu tindakan</b>: booking baru & yang sudah dikonfirmasi. Tab <b>Riwayat</b>: per periode tanggal booking.</li>
+      <li>Tombol: <b>Konfirmasi</b> → <b>WA</b> (kirim konfirmasi ke pelanggan) → saat motor datang tekan <b>Buat Work Order</b> (data terisi otomatis). Atau <b>Tolak</b>.</li>
+    </ul>
+    <h4>Notifikasi booking masuk</h4>
+    <ol>
+      <li>Di Dashboard tekan <b>Aktifkan</b> pada banner notifikasi (atau Pengaturan/Akun Saya › Notifikasi Booking).</li>
+      <li>Izinkan notifikasi saat browser bertanya.</li>
+      <li>Tekan <b>Tes bunyi & notifikasi</b> untuk mencoba.</li>
+    </ol>
+    <p class="tip">Lakukan di setiap HP/komputer yang ingin berbunyi. Di iPhone, install aplikasi ke Layar Utama dulu. Notifikasi saat aplikasi benar-benar ditutup memerlukan pengaturan push oleh Management (lihat README).</p>`,
+  },
+  {
+    id: 'pelanggan', title: 'Pelanggan & Kendaraan', icon: 'users', roles: ['office'],
+    html: `
+    <ul>
+      <li>Halaman menampilkan <b>50 pelanggan terbaru</b>. Untuk pelanggan lain, ketik <b>nama</b>, <b>no. HP</b>, atau <b>no. polisi</b> lalu tekan <b>Cari</b>.</li>
+      <li>Buka pelanggan untuk melihat riwayat servis, total belanja, dan daftar motornya.</li>
+      <li><b>+ Kendaraan</b> untuk menambah motor milik pelanggan yang sama.</li>
+      <li>Kasir dapat menambah & mengubah data. Hapus pelanggan: Admin (jika belum punya riwayat) atau Management.</li>
+    </ul>
+    <p class="tip">Pelanggan baru biasanya tidak perlu ditambah manual — otomatis terdaftar saat membuat work order.</p>`,
+  },
+  {
+    id: 'sparepart', title: 'Sparepart & Stok (belanja stok)', icon: 'box', roles: ['office'],
+    html: `
+    <h4>Stok berkurang otomatis</h4>
+    <p>Saat work order ditandai <b>Selesai</b>, sparepart yang dipakai langsung dikurangi dari stok. Saat <b>Buka Kembali</b> atau <b>Batalkan WO</b>, stok dikembalikan.</p>
+    <h4>Belanja / stok masuk — <u>hanya lewat +Stok</u></h4>
+    <ol>
+      <li>Buka <b>Sparepart</b> → tekan <b>+Stok</b> pada barang yang dibeli.</li>
+      <li>Isi jumlah masuk, harga beli baru (jika berubah), dan nama toko.</li>
+      <li>Biarkan <b>"Catat sebagai pengeluaran"</b> tercentang → simpan.</li>
+    </ol>
+    <p>Hasil: stok bertambah <b>dan</b> otomatis tercatat di Pengeluaran sebagai <i>Pembelian Sparepart</i>. <b>Jangan</b> input belanja sparepart lagi di menu Pengeluaran.</p>
+    <h4>Sparepart baru</h4>
+    <p>Tekan <b>+ Sparepart</b>: isi kode, nama, kategori, harga beli (modal), harga jual, stok, dan stok minimum (batas peringatan).</p>
+    <h4>Part yang dibeli dari luar untuk satu motor</h4>
+    <ol>
+      <li>Daftarkan di Sparepart dengan stok 0 (sekali saja untuk part yang sama).</li>
+      <li>Masukkan ke work order (abaikan peringatan stok).</li>
+      <li>Tekan +Stok sejumlah yang dibeli → stok kembali 0 dan belanja tercatat.</li>
+    </ol>
+    <p class="tip">Kasir hanya bisa melihat sparepart (tanpa harga modal). Tambah/ubah/hapus & +Stok khusus Admin/Management — kasir cukup menyerahkan nota toko ke Admin.</p>`,
+  },
+  {
+    id: 'jasa', title: 'Daftar Jasa', icon: 'tag', roles: ['office'],
+    html: `<p>Katalog jasa beserta harga resmi (mis. Servis Ringan, Ganti Oli, Tune Up). Dipakai saat menambah jasa ke work order sehingga harga selalu seragam. Tambah/ubah harga: Admin/Management. Kasir hanya bisa memilih dari daftar ini.</p>`,
+  },
+  {
+    id: 'mekanik-admin', title: 'Mekanik (data, komisi, gaji, login)', icon: 'user', roles: ['admin'],
+    html: `
+    <h4>Menambah mekanik</h4>
+    <ol>
+      <li>Menu <b>Mekanik</b> → <b>+ Mekanik</b>.</li>
+      <li>Isi nama, no. HP, keahlian, <b>komisi dari jasa (%)</b>, komisi dari sparepart (%), dan <b>gaji pokok per bulan</b> → Simpan.</li>
+    </ol>
+    <h4>Membuat login mekanik</h4>
+    <ol>
+      <li>Di baris mekanik tekan <b>Login</b> → isi email & kata sandi awal → <b>Buat login</b>.</li>
+      <li>Berikan email & sandi ke mekanik. Ia masuk lewat form <b>Masuk</b> di halaman depan.</li>
+      <li>Untuk memblokir: tekan <b>Login</b> lagi → <b>Cabut akses login</b>.</li>
+    </ol>
+    <p class="tip">Mekanik nonaktif tidak muncul di pilihan work order, tetapi riwayatnya tetap tersimpan.</p>`,
+  },
+  {
+    id: 'laporan', title: 'Laporan', icon: 'chart', roles: ['office'],
+    html: `
+    <ul>
+      <li>Default menampilkan <b>hari ini</b>. Tekan <b>7 hari</b>, <b>Bulan ini</b>, <b>Bulan lalu</b>, atau pilih tanggal.</li>
+      <li>Berisi pendapatan, pendapatan harian, kinerja mekanik, metode bayar, sparepart & jasa terlaris, daftar transaksi.</li>
+    </ul>
+    <div data-role="admin">
+    <h4>Khusus Admin / Management</h4>
+    <ul>
+      <li><b>Laba Rugi</b>: pendapatan − modal sparepart <i>yang terjual</i> − komisi mekanik − biaya operasional = <b>Laba bersih</b>.</li>
+      <li><b>Arus Kas</b>: uang masuk − semua uang keluar (termasuk belanja stok & komisi yang sudah dibayar).</li>
+      <li><b>Unduh Excel</b>: file .xlsx berisi 6 sheet rapi (Ringkasan, Transaksi, Harian, Mekanik, Sparepart, Pengeluaran).</li>
+    </ul>
+    <p class="tip">Belanja stok tidak langsung mengurangi laba; yang mengurangi laba adalah modal sparepart saat terjual. Karena itu laba bisa berbeda dengan arus kas.</p>
+    </div>`,
+  },
+  {
+    id: 'pengeluaran', title: 'Pengeluaran', icon: 'wallet', roles: ['office'],
+    html: `
+    <table class="g-tbl"><tr><th>Jenis pengeluaran</th><th>Dicatat lewat</th></tr>
+      <tr><td>Belanja sparepart (stok)</td><td><b>Otomatis</b> — Sparepart › +Stok</td></tr>
+      <tr><td>Komisi mekanik</td><td><b>Otomatis</b> — Komisi Mekanik › Bayar</td></tr>
+      <tr><td>Gaji karyawan / gaji pokok mekanik</td><td>Manual di Pengeluaran (pilih nama mekanik agar muncul di portal mekanik)</td></tr>
+      <tr><td>Listrik & air, sewa, internet, konsumsi, transportasi, pajak</td><td>Manual di Pengeluaran</td></tr>
+      <tr><td>Alat bengkel, bahan habis pakai (majun, cairan pembersih)</td><td>Manual — kategori <i>Peralatan & Perawatan</i></td></tr></table>
+    <p>Cara input manual: <b>+ Pengeluaran</b> → isi tanggal, kategori, jumlah, metode, keterangan → Simpan.</p>
+    <p class="tip">Kategori <i>Pembelian Sparepart</i> & <i>Komisi Mekanik</i> sengaja tidak bisa dipilih saat input manual agar tidak tercatat dua kali. Kasir hanya melihat pengeluaran yang ia catat sendiri; ubah/hapus khusus Admin.</p>`,
+  },
+  {
+    id: 'komisi', title: 'Komisi Mekanik', icon: 'percent', roles: ['admin'],
+    html: `
+    <ul>
+      <li>Komisi dihitung otomatis dari servis <b>lunas</b>: nilai jasa × % komisi jasa (+ nilai sparepart × % komisi sparepart bila diisi). Persentase dikunci saat pembayaran.</li>
+      <li>Pilih periode (default bulan ini) untuk melihat total, sudah dibayar, dan sisa per mekanik.</li>
+      <li><b>Bayar</b> → isi jumlah → tersimpan & otomatis tercatat di Pengeluaran.</li>
+      <li><b>Rincian</b> (komisi per motor), <b>PDF</b> (laporan mekanik), <b>Slip WA</b> (kirim slip ke WhatsApp mekanik).</li>
+    </ul>`,
+  },
+  {
+    id: 'aktivitas', title: 'Jejak Aktivitas', icon: 'history', roles: ['admin'],
+    html: `
+    <p>Catatan otomatis siapa melakukan apa dan kapan: login, buat/batal/hapus WO, ubah harga, diskon & item, pembayaran & pembatalannya, stok, data master, pengeluaran, komisi, staf, unduh laporan/cadangan.</p>
+    <ul>
+      <li>Default hari ini; pilih periode untuk melihat lebih jauh.</li>
+      <li>Saring per pengguna, cari kata (no. WO, no. polisi), atau centang <b>Hanya aksi sensitif</b> (tampil merah).</li>
+      <li>Catatan <b>tidak bisa diubah atau dihapus siapa pun</b>.</li>
+    </ul>`,
+  },
+  {
+    id: 'pengaturan', title: 'Pengaturan, Staf & Cadangan', icon: 'sliders', roles: ['admin'],
+    html: `
+    <ul>
+      <li><b>Profil Bengkel</b>: nama, alamat, no. WA, jam buka, catatan nota — tampil di nota, kwitansi & halaman booking.</li>
+      <li><b>Staf & Hak Akses</b> → <b>Buat akun staf</b>: nama, email, kata sandi awal, peran (Kasir / Admin*). Cabut akses dengan ikon tempat sampah. <small>*Admin hanya bisa dibuat Management.</small></li>
+      <li><b>Unduh cadangan (JSON)</b>: simpan salinan seluruh data, disarankan seminggu sekali.</li>
+    </ul>`,
+  },
+  {
+    id: 'peran', title: 'Hak akses tiap peran', icon: 'shield', roles: ['office'],
+    html: `
+    <table class="g-tbl"><tr><th>Fitur</th><th>Management</th><th>Admin</th><th>Kasir</th></tr>
+      <tr><td>Servis, pembayaran, kwitansi, booking</td><td>✓</td><td>✓</td><td>✓</td></tr>
+      <tr><td>Ubah harga item, diskon, jasa manual</td><td>✓</td><td>✓</td><td>–</td></tr>
+      <tr><td>Batalkan WO yang sudah dikerjakan</td><td>✓</td><td>✓</td><td>–</td></tr>
+      <tr><td>Batalkan pembayaran</td><td>✓</td><td>✓</td><td>–</td></tr>
+      <tr><td>Hapus WO lunas</td><td>✓</td><td>–</td><td>–</td></tr>
+      <tr><td>Tambah/ubah pelanggan</td><td>✓</td><td>✓</td><td>✓</td></tr>
+      <tr><td>Hapus pelanggan</td><td>✓</td><td>✓ (tanpa riwayat)</td><td>–</td></tr>
+      <tr><td>Ubah sparepart, jasa, mekanik, +Stok</td><td>✓</td><td>✓</td><td>lihat saja</td></tr>
+      <tr><td>Harga modal, laba rugi, unduh Excel</td><td>✓</td><td>✓</td><td>–</td></tr>
+      <tr><td>Komisi mekanik, aktivitas, pengaturan</td><td>✓</td><td>✓</td><td>–</td></tr>
+      <tr><td>Buat akun Admin</td><td>✓</td><td>–</td><td>–</td></tr></table>
+    <p class="tip">Mekanik memakai portal sendiri dan hanya melihat data miliknya.</p>`,
+  },
+  // ---------- MEKANIK ----------
+  {
+    id: 'mek-beranda', title: 'Beranda', icon: 'dashboard', roles: ['mekanik'],
+    html: `
+    <ul>
+      <li>Tanda <b>● LIVE</b>: data berubah sendiri saat kasir menugaskan motor kepada Anda.</li>
+      <li><b>Komisi bulan ini</b>, <b>Sedang dikerjakan</b>, <b>Selesai hari ini</b>, dan <b>Perkiraan penghasilan</b> (gaji pokok + komisi).</li>
+      <li><b>Pekerjaan Aktif</b>: ketuk motor untuk melihat keluhan, konsumen, dan item pekerjaan.</li>
+    </ul>`,
+  },
+  {
+    id: 'mek-pekerjaan', title: 'Pekerjaan Saya', icon: 'wrench', roles: ['mekanik'],
+    html: `
+    <ul>
+      <li>Daftar motor & konsumen yang Anda servis. Default hari ini; tekan <b>7 hari</b> / <b>Bulan ini</b> / pilih tanggal.</li>
+      <li>Tab Aktif / Selesai / Lunas untuk menyaring. Ketuk baris untuk rincian.</li>
+      <li>Komisi bertanda * adalah perkiraan — dihitung pasti setelah servis lunas.</li>
+      <li>Tombol <b>PDF</b> mengunduh laporan pekerjaan periode yang dipilih.</li>
+    </ul>`,
+  },
+  {
+    id: 'mek-gaji', title: 'Gaji & Komisi', icon: 'wallet', roles: ['mekanik'],
+    html: `
+    <ul>
+      <li>Rincian gaji pokok, komisi jasa (dan sparepart bila ada), total penghasilan, yang <b>sudah diterima</b>, dan <b>sisa</b>.</li>
+      <li><b>Komisi per Motor</b>: setiap motor lunas beserta komisinya.</li>
+      <li><b>Unduh PDF</b>: slip/laporan penghasilan untuk disimpan.</li>
+    </ul>
+    <p class="tip">Ada selisih? Hubungi management dengan menunjukkan PDF periode tersebut.</p>`,
+  },
+  // ---------- SEMUA ----------
+  {
+    id: 'akun', title: 'Akun, tampilan & install aplikasi', icon: 'user', roles: ['all'],
+    html: `
+    <ul>
+      <li><b>Ganti kata sandi</b>: menu Akun Saya / Pengaturan → <i>Ganti kata sandi (via email)</i>, atau <i>Lupa kata sandi?</i> di halaman login.</li>
+      <li><b>Mode terang/gelap</b>: ikon bulan/matahari di pojok kanan atas.</li>
+      <li><b>Install di HP</b>: tombol <i>Install Aplikasi</i> di halaman login. Android: menu ⋮ › Instal aplikasi. iPhone: Bagikan › Tambah ke Layar Utama.</li>
+      <li><b>Keluar</b>: ikon pintu di pojok kiri bawah menu.</li>
+      <li><b>Riwayat versi</b>: ketuk nomor versi di samping copyright.</li>
+    </ul>`,
+  },
+  {
+    id: 'masalah', title: 'Masalah umum & solusinya', icon: 'alert', roles: ['all'],
+    html: `
+    <table class="g-tbl"><tr><th>Masalah</th><th>Solusi</th></tr>
+      <tr><td>Data kemarin / bulan lalu tidak muncul</td><td>Hampir semua halaman default <b>hari ini</b>. Tekan 7 hari / Bulan ini atau pilih tanggal.</td></tr>
+      <tr><td>Motor lama tidak ketemu saat dicari</td><td>Ketik no. polisi lengkap lalu tekan <i>Cari no. polisi di semua tanggal</i>. Data lama dirapikan otomatis saat Management/Admin login setelah update.</td></tr>
+      <tr><td>Stok minus</td><td>Sparepart dipakai melebihi stok. Admin menambah lewat +Stok sesuai barang yang dibeli.</td></tr>
+      <tr><td>Tampilan belum berubah setelah update</td><td>Tutup lalu buka lagi aplikasi / tarik layar untuk memuat ulang.</td></tr>
+      <tr><td>Notifikasi booking tidak bunyi</td><td>Pengaturan › Notifikasi Booking → Aktifkan → Tes. Pastikan izin notifikasi browser tidak diblokir & HP tidak dalam mode senyap.</td></tr>
+      <tr><td>"Akses ditolak"</td><td>Akun belum terdaftar sebagai staf atau aturan database belum diperbarui — hubungi Management.</td></tr>
+      <tr><td>Lupa kata sandi</td><td>Halaman login → <i>Lupa kata sandi?</i> → cek email.</td></tr></table>`,
+  },
+];

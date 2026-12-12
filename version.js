@@ -1,6 +1,11 @@
 // Riwayat versi — AutoSepakat Workshop · Copyright © SRISP 2026
-export const VERSION = '2.7.1';
+export const VERSION = '2.8.0';
 export const CHANGELOG = [
+  { v: '2.8.0', d: '12 Des 2026', items: [
+    'Pengingat Servis: daftar konsumen jatuh tempo + kirim WhatsApp sekali tekan dengan pesan otomatis',
+    'Tanda sudah diingatkan / jangan ingatkan lagi, jumlah jatuh tempo di Dashboard',
+    'Batas hari & isi pesan pengingat bisa diatur Management',
+  ] },
   { v: '2.7.1', d: '12 Des 2026', items: [
     'No. mesin wajib saat input kendaraan + cek duplikasi otomatis',
     'Motor ganti pelat tetap satu data (riwayat servis tidak terpecah)',

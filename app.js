@@ -13,7 +13,7 @@ import { buildXlsx } from './xlsx.js';
 import { mechanicReportPDF, salarySlipPDF } from './pdfreport.js';
 import { GUIDE } from './guide.js';
 import {
-  esc, rp, num, sum, pad, dayKey, today, addDays, fmtDate, fmtDT, toLocalInput, timeAgo,
+  esc, rp, num, sum, pad, dayKey, today, addDays, fmtDate, fmtDT, fmtLong, toLocalInput, timeAgo,
   normPlate, fmtPlate, plateCanon, normHp, cleanMsg, waLink, toCSV, download, icon,
 } from './util.js';
 
@@ -59,6 +59,7 @@ const NAV = [
   ['servis', 'Servis', 'wrench'],
   ['jual', 'Jual Sparepart', 'cart'],
   ['booking', 'Booking', 'calendar'],
+  ['pengingat', 'Pengingat Servis', 'bell'],
   ['kas', 'Kas Harian', 'cash'],
   ['persetujuan', 'Persetujuan', 'shield', 'admin'],
   ['pelanggan', 'Pelanggan', 'users'],
@@ -217,7 +218,7 @@ function watchMechMonths(mid, field, months, cb, onErr) {
 // Rapikan data lama sekali saja (otomatis saat Admin/Management login; kasir sekali per perangkat)
 async function autoMigrate() {
   if (isMekanik()) return;
-  const VER = 3;
+  const VER = 4;
   try {
     const m = await db.get('settings', 'migrasi');
     const cur = m?.versi || 0;
@@ -243,6 +244,17 @@ async function autoMigrate() {
         const ex = await db.get('payroll', payKeyMek(mk.id)).catch(() => null);
         if (!ex) await db.set('payroll', payKeyMek(mk.id), { gajiPokok: Number(mk.gajiPokok) || 0, nama: mk.nama, peran: 'Mekanik' });
         await db.unset('mechanics', mk.id, ['gajiPokok']); n++;
+      }
+      if (cur < 4) {
+        const last = {};
+        for (const o of await db.find('orders', [['status', '==', 'lunas']])) {
+          if (isJual(o) || !o.vehicleId || !o.paidAt) continue;
+          if (!last[o.vehicleId] || last[o.vehicleId].paidAt < o.paidAt) last[o.vehicleId] = o;
+        }
+        for (const v of await db.list('vehicles')) {
+          const o = last[v.id];
+          if (o && (v.servisTerakhir || '') < o.paidAt) { await db.update('vehicles', v.id, vehServisPatch(o)); n++; }
+        }
       }
       await db.set('settings', 'migrasi', { versi: VER, at: nowISO(), oleh: S.staff?.nama || '', jumlah: n });
     }
@@ -503,6 +515,7 @@ const routes = {
   jual: pageSaleNew,
   penggajian: pagePayroll,
   kas: pageKas,
+  pengingat: pageReminder,
   gaji: pageMyPay,
   persetujuan: pageApprovals,
   panduan: pageGuide,
@@ -513,7 +526,7 @@ const navOf = { order: 'servis', 'servis-baru': 'servis' };
 const routesMek = { saya: pageMekHome, pekerjaan: pageMekJobs, penghasilan: pageMekPay, akun: pageMekAccount, panduan: pageGuide };
 // Tombol "?" di pojok atas → bagian panduan yang sesuai halaman
 const HELP_OF = { dashboard: 'dashboard', servis: 'servis', 'servis-baru': 'servis', order: 'servis', booking: 'booking', pelanggan: 'pelanggan',
-  sparepart: 'sparepart', jasa: 'jasa', jual: 'jual', persetujuan: 'persetujuan', kas: 'kas', penggajian: 'gaji-admin', gaji: 'gaji-saya', mekanik: 'mekanik-admin', laporan: 'laporan', pengeluaran: 'pengeluaran', komisi: 'komisi', aktivitas: 'aktivitas',
+  sparepart: 'sparepart', jasa: 'jasa', jual: 'jual', persetujuan: 'persetujuan', kas: 'kas', pengingat: 'pengingat', penggajian: 'gaji-admin', gaji: 'gaji-saya', mekanik: 'mekanik-admin', laporan: 'laporan', pengeluaran: 'pengeluaran', komisi: 'komisi', aktivitas: 'aktivitas',
   saya: 'mek-beranda', pekerjaan: 'mek-pekerjaan', penghasilan: 'mek-gaji', akun: 'akun' };
 async function router() {
   S.unsub?.(); S.unsub = null;
@@ -552,6 +565,10 @@ async function pageDashboard() {
     db.find('bookings', [['status', '==', 'baru']]),
     db.count('bookings', [['tanggal', '==', t]]),
   ]);
+  countDue().then((n) => {
+    setBadge('pengingat', n);
+    const b = $('#dueBox'); if (b && n) b.innerHTML = `<div class="kas-strip">${icon('bell')}<span><b>${n} konsumen</b> sudah waktunya servis — kirim pengingat WhatsApp.</span><a href="#pengingat">Pengingat Servis →</a></div>`;
+  }).catch(() => {});
   const rank = { selesai: 0, dikerjakan: 1, antri: 2 };
   const aktif = aktifRaw.sort((a, b) => rank[a.status] - rank[b.status] || (a.createdAt || '').localeCompare(b.createdAt || ''));
   const lunas = paidToday.filter((o) => o.status === 'lunas');
@@ -572,6 +589,7 @@ async function pageDashboard() {
   ${S.kas ? (kasStale(S.kas) ? `<div class="notif-ask warn">${icon('alert')}<div><b>Kas ${fmtDate(kasDay(S.kas))} belum ditutup</b><small>Tutup kas tersebut sebelum transaksi hari ini.</small></div><a class="btn sm primary" href="#kas">Tutup kas</a></div>`
       : `<div class="kas-strip">${icon('cash')}<span><b>Kas buka</b> sejak ${fmtDT(S.kas.openedAt).split(' ').pop()} · ${esc(showName(S.kas.kasirNama || S.kas.openedNama))}</span><a href="#kas">Kas Harian →</a></div>`)
     : `<div class="notif-ask">${icon('cash')}<div><b>Kas belum dibuka</b><small>${isKasir() ? 'Buka kas dulu agar bisa menerima pembayaran.' : 'Kasir belum membuka kas hari ini.'}</small></div><a class="btn sm primary" href="#kas">Buka kas</a></div>`}
+  <div id="dueBox"></div>
   ${gajian ? `<div class="notif-ask">${icon('wallet')}<div><b>${gajian}</b><small>Bayar gaji pokok + komisi mekanik sekaligus di menu Penggajian.</small></div>
     <a class="btn sm primary" href="#penggajian">Buka Penggajian</a></div>` : ''}
   <div class="kpis">
@@ -1278,6 +1296,7 @@ async function pageOrder(id) {
         const mk = mechanics.find((m) => m.id === o.mechanicId);
         await setStatus('lunas', { komisi: komisiSnapshot(o, mk), metodeBayar: d.metodeBayar, dibayar: d.dibayar, kembali: d.dibayar - total, paidAt: nowISO(), kasir: S.staff?.nama || S.user.email, stokDipotong: true });
         await ensureReceipt(o).catch((e) => console.error(e));
+        if (!isJual(o) && o.vehicleId) db.update('vehicles', o.vehicleId, vehServisPatch(o)).catch(() => {});
         draw();
         audit('Terima pembayaran', orderLabel(o), `${rp(total)} · ${d.metodeBayar} · dibayar ${rp(d.dibayar)}`);
         toast('Pembayaran tersimpan — LUNAS');
@@ -3223,6 +3242,113 @@ async function pageMyPay() {
     </section>
     <p class="muted small">Data ini hanya bisa dilihat oleh Anda dan Management.</p>`;
   $$('[data-slip]').forEach((b) => (b.onclick = () => downloadSlip(me, b.dataset.slip, pays.filter((e) => salaryMonth(e) === b.dataset.slip), b)));
+}
+
+/* =========================================================
+   PENGINGAT SERVIS (WhatsApp, kirim satu per satu — aman dari blokir)
+   Data di kendaraan: servisTerakhir (ISO), servisKm, servisKet, pemilikNama, pemilikHp,
+   diingatkanUntuk (= servisTerakhir saat diingatkan), ingatOff (jangan ingatkan).
+   Query hanya satu kolom (servisTerakhir) → tanpa index tambahan.
+   ========================================================= */
+const INGAT_TPL = 'Halo {nama}, salam dari {bengkel}.\n\nMotor {nopol} ({motor}) terakhir servis pada {tanggal}{servis}. Sudah waktunya servis berkala agar motor tetap prima dan aman dipakai.\n\nBooking jadwal servis di sini:\n{link}\n\nTerima kasih.\n(Balas STOP jika tidak ingin menerima pengingat)';
+const ingatHari = () => Math.max(7, Number(S.settings.ingatHari) || 60);
+const vehServisPatch = (o) => ({
+  servisTerakhir: o.paidAt || nowISO(), servisKm: Number(o.km) || 0,
+  servisKet: (o.items || []).filter((i) => i.type === 'jasa').map((i) => i.nama).slice(0, 3).join(', ') || o.keluhan || '',
+  pemilikNama: o.customerNama || '', pemilikHp: o.hp || '',
+});
+function ingatText(v) {
+  const motor = v.motor || `${v.merk || ''} ${v.tipe || ''}`.trim() || 'Anda';
+  const map = {
+    nama: v.pemilikNama || 'Bapak/Ibu', bengkel: S.settings.nama, nopol: v.nopol, motor,
+    tanggal: new Date(v.servisTerakhir).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }), servis: v.servisKet ? ` (${v.servisKet})` : '', km: v.servisKm ? num(v.servisKm) + ' km' : '-',
+    link: new URL('booking.html', location.href).href,
+  };
+  return String(S.settings.ingatTemplate || INGAT_TPL).replace(/\{(\w+)\}/g, (m, k) => (k in map ? map[k] : m));
+}
+// Kendaraan jatuh tempo: servis terakhir antara (hari ini − interval − 180 hari) s/d (hari ini − interval)
+async function dueVehicles(extraDays = 180) {
+  const cut = addDays(today(), -ingatHari());
+  const [a0] = rangeISO(addDays(cut, -extraDays), cut), [, a1] = rangeISO(cut, cut);
+  return db.find('vehicles', [['servisTerakhir', '>=', a0], ['servisTerakhir', '<=', a1]]);
+}
+const isReminded = (v) => v.diingatkanUntuk && v.diingatkanUntuk === v.servisTerakhir;
+async function countDue() {
+  const key = 'as_due_' + today();
+  try { const c = sessionStorage.getItem(key); if (c !== null) return +c; } catch {}
+  const n = (await dueVehicles()).filter((v) => !v.ingatOff && !isReminded(v)).length;
+  try { sessionStorage.setItem(key, String(n)); } catch {}
+  return n;
+}
+
+async function pageReminder() {
+  setTitle('Pengingat Servis', isAdmin() ? `<button class="btn" id="ingSet">${icon('sliders')}<span>Atur pesan</span></button>` : '');
+  let tab = 'perlu', rows = [], extra = 180;
+  view.innerHTML = `<div class="hint">${icon('bell')}<div>Konsumen yang servis terakhirnya sudah lewat <b>${ingatHari()} hari</b>. Tekan <b>Kirim WA</b> — pesan sudah terisi, tinggal tekan kirim di WhatsApp. Kirim satu per satu agar nomor bengkel aman.</div></div>
+    <div class="tabs" id="tabs"></div>
+    <div class="toolbar"><div class="search">${icon('search')}<input id="q" type="search" placeholder="Cari nama, no. polisi, motor…"></div>
+      <select id="rng" class="inline-select"><option value="180">Jatuh tempo ≤ 6 bulan</option><option value="365">≤ 1 tahun</option><option value="730">≤ 2 tahun</option></select></div>
+    <div id="list"><div class="loading"><div class="spinner"></div></div></div>`;
+  const load = async () => {
+    $('#list').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+    try { rows = await dueVehicles(extra); } catch (e) { $('#list').innerHTML = errHTML(e); return false; }
+    try { sessionStorage.removeItem('as_due_' + today()); } catch {}
+  };
+  const late = (v) => Math.max(0, Math.round((Date.now() - new Date(v.servisTerakhir)) / 864e5) - ingatHari());
+  const draw = () => {
+    const q = $('#q').value.trim().toLowerCase(), qp = normPlate(q);
+    const groups = { perlu: rows.filter((v) => !v.ingatOff && !isReminded(v)), sudah: rows.filter((v) => !v.ingatOff && isReminded(v)), off: rows.filter((v) => v.ingatOff) };
+    $('#tabs').innerHTML = [['perlu', 'Perlu diingatkan'], ['sudah', 'Sudah diingatkan'], ['off', 'Tidak diingatkan']]
+      .map(([k, l]) => `<button data-tab="${k}" class="${tab === k ? 'on' : ''}">${l}<span>${groups[k].length}</span></button>`).join('');
+    setBadge('pengingat', groups.perlu.length);
+    const list = groups[tab].filter((v) => !q || (qp && normPlate(v.nopol).includes(qp)) || [v.pemilikNama, v.merk, v.tipe, v.servisKet].some((x) => String(x || '').toLowerCase().includes(q)))
+      .sort((a, b) => (a.servisTerakhir || '').localeCompare(b.servisTerakhir || ''));
+    $('#list').innerHTML = list.length ? `<div class="card flush">${table([
+      { label: 'Konsumen', render: (v) => `<b>${esc(v.pemilikNama || '-')}</b><div class="muted small">${v.pemilikHp ? esc(v.pemilikHp) : '<span class="neg">No. HP kosong</span>'}</div>` },
+      { label: 'Kendaraan', render: (v) => `${plate(v.nopol)}<div class="small">${esc(`${v.merk || ''} ${v.tipe || ''}`.trim())}</div>` },
+      { label: 'Servis terakhir', render: (v) => `${fmtDate(v.servisTerakhir)}<div class="muted small">${esc(v.servisKet || '-')}${v.servisKm ? ' · ' + num(v.servisKm) + ' km' : ''}</div>` },
+      { label: 'Lewat', cls: 'r', render: (v) => `<b class="${late(v) > 30 ? 'neg' : ''}">${late(v)} hari</b>${isReminded(v) && v.diingatkanAt ? `<div class="muted small">diingatkan ${fmtDate(v.diingatkanAt)}${v.diingatkanOleh ? ' · ' + esc(showName(v.diingatkanOleh)) : ''}</div>` : ''}` },
+      { label: '', cls: 'r nowrap', render: (v) => tab === 'off'
+          ? `<button class="btn sm" data-on="${v.id}">${icon('undo')}Aktifkan lagi</button>`
+          : `${v.pemilikHp ? `<button class="btn sm wa" data-wa="${v.id}">${icon('chat')}${tab === 'sudah' ? 'Kirim lagi' : 'Kirim WA'}</button>` : `<a class="btn sm ghost" href="#pelanggan/${v.customerId}">${icon('edit')}Isi No. HP</a>`}
+             ${tab === 'perlu' ? `<button class="icon-btn" data-done="${v.id}" title="Tandai sudah diingatkan">${icon('check')}</button>` : ''}
+             <button class="icon-btn" data-off="${v.id}" title="Jangan ingatkan lagi">${icon('x')}</button>` },
+    ], list)}</div>` : empty(tab === 'perlu' ? 'Tidak ada konsumen yang perlu diingatkan. 👍' : 'Tidak ada data.');
+  };
+  const mark = async (v, patch, msg) => { await db.update('vehicles', v.id, patch); Object.assign(v, patch); draw(); if (msg) toast(msg); };
+  $('#tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; draw(); } };
+  $('#q').oninput = draw;
+  $('#rng').onchange = async () => { extra = +$('#rng').value; if ((await load()) !== false) draw(); };
+  $('#list').onclick = async (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const v = rows.find((x) => x.id === (b.dataset.wa || b.dataset.done || b.dataset.off || b.dataset.on)); if (!v) return;
+    if (b.dataset.wa) {
+      window.open(waLink(v.pemilikHp, ingatText(v)), '_blank', 'noopener');
+      await mark(v, { diingatkanUntuk: v.servisTerakhir, diingatkanAt: nowISO(), diingatkanOleh: S.staff?.nama || '' });
+      audit('Kirim pengingat servis', `${v.nopol} · ${v.pemilikNama || ''}`);
+    }
+    if (b.dataset.done) await mark(v, { diingatkanUntuk: v.servisTerakhir, diingatkanAt: nowISO(), diingatkanOleh: S.staff?.nama || '' }, 'Ditandai sudah diingatkan');
+    if (b.dataset.off && (await confirmBox(`Jangan kirim pengingat lagi untuk ${v.nopol} (${v.pemilikNama || '-'})?`, 'Ya'))) {
+      await mark(v, { ingatOff: true }, 'Tidak akan diingatkan lagi'); audit('Matikan pengingat servis', v.nopol);
+    }
+    if (b.dataset.on) { await mark(v, { ingatOff: false }, 'Pengingat aktif lagi'); }
+  };
+  $('#ingSet') && ($('#ingSet').onclick = () => modal({
+    title: 'Pengaturan Pengingat Servis', submit: 'Simpan', wide: true,
+    body: fieldsHTML([
+      { name: 'ingatHari', label: 'Ingatkan setelah (hari sejak servis terakhir)', type: 'number', min: 7, required: true },
+      { name: 'ingatTemplate', label: 'Isi pesan WhatsApp', type: 'textarea', rows: 9, full: true },
+    ], { ingatHari: ingatHari(), ingatTemplate: S.settings.ingatTemplate || INGAT_TPL })
+      + `<p class="muted small">Kode otomatis: <code>{nama}</code> <code>{nopol}</code> <code>{motor}</code> <code>{tanggal}</code> <code>{servis}</code> <code>{km}</code> <code>{bengkel}</code> <code>{link}</code> (link booking online).</p>
+      <div class="btn-row"><button type="button" class="btn sm ghost" id="tplReset">Kembalikan pesan bawaan</button></div>`,
+    onOpen(form) { $('#tplReset', form).onclick = () => (form.ingatTemplate.value = INGAT_TPL); },
+    onSubmit: async (d) => {
+      await db.set('settings', 'bengkel', { ...S.settings, ...d });
+      audit('Ubah pengaturan pengingat servis', `${d.ingatHari} hari`);
+      S.settings = { ...S.settings, ...d }; toast('Pengaturan disimpan'); router();
+    },
+  }));
+  if ((await load()) !== false) draw();
 }
 
 /* =========================================================

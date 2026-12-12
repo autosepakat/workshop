@@ -224,6 +224,28 @@ export const GUIDE = [
     <p class="tip">Lakukan di setiap HP/komputer yang ingin berbunyi. Di iPhone, install aplikasi ke Layar Utama dulu. Notifikasi saat aplikasi benar-benar ditutup memerlukan pengaturan tambahan oleh pengelola sistem.</p>`,
   },
   {
+    id: 'pengingat', title: 'Pengingat Servis (WhatsApp)', icon: 'bell', roles: ['office'],
+    html: `
+    <p>Mengajak konsumen kembali servis berkala lewat WhatsApp — aman, gratis, tanpa risiko nomor bengkel diblokir.</p>
+    <ol>
+      <li>Buka menu <b>Pengingat Servis</b> (angka merah = jumlah konsumen yang perlu diingatkan). Dashboard juga menampilkan jumlahnya.</li>
+      <li>Tab <b>Perlu diingatkan</b> berisi konsumen yang servis terakhirnya sudah lewat batas hari (default 60 hari), diurutkan dari yang paling lama.</li>
+      <li>Tekan <b>Kirim WA</b> → WhatsApp terbuka dengan pesan yang sudah terisi (nama, no. polisi, motor, servis terakhir & link booking) → tekan kirim → kembali ke aplikasi.</li>
+      <li>Konsumen otomatis pindah ke tab <b>Sudah diingatkan</b> sehingga tidak terkirim dua kali. Setelah konsumen servis lagi, ia akan muncul kembali saat jatuh tempo berikutnya.</li>
+    </ol>
+    <ul>
+      <li>Ikon ✓ = tandai sudah diingatkan tanpa mengirim (mis. sudah ditelepon).</li>
+      <li>Ikon ✕ = <b>jangan ingatkan lagi</b> (konsumen keberatan / membalas STOP). Bisa diaktifkan lagi dari tab <i>Tidak diingatkan</i>.</li>
+      <li>No. HP kosong → tombol <i>Isi No. HP</i> membuka data pelanggan.</li>
+      <li>Pilih <i>≤ 1 tahun</i> / <i>≤ 2 tahun</i> untuk menjangkau konsumen yang sudah lama tidak datang.</li>
+    </ul>
+    <p class="tip">Kirim satu per satu seperti chat biasa. Hindari aplikasi "broadcast otomatis" pihak lain — WhatsApp bisa memblokir nomor yang mengirim pesan massal.</p>
+    <div data-role="admin">
+    <h4>Management / Admin</h4>
+    <p>Tombol <b>Atur pesan</b>: ubah batas hari dan isi pesan. Kode otomatis: {nama}, {nopol}, {motor}, {tanggal}, {servis}, {km}, {bengkel}, {link}.</p>
+    </div>`,
+  },
+  {
     id: 'pelanggan', title: 'Pelanggan & Kendaraan', icon: 'users', roles: ['office'],
     html: `
     <ul>

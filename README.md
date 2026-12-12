@@ -1,4 +1,4 @@
-# AutoSepakat Workshop v2.7
+# AutoSepakat Workshop v2.8
 
 Alamat aplikasi: **https://autosepakat.web.id**
 
@@ -229,3 +229,4 @@ Wajib: tempel ulang `firestore.rules` › **Publish** (koleksi baru `cashSession
 - **Koreksi salah input**: kasir ajukan dari transaksi lunas / pengeluaran / riwayat kas; Management setujui → diterapkan otomatis.
 - Pengaturan: jam pengingat tutup kas.
 - v2.7.1: no. mesin wajib & anti-duplikasi kendaraan (tidak perlu ubah aturan database).
+- v2.8.0: menu Pengingat Servis (WhatsApp). Login sekali sebagai Management agar data servis terakhir kendaraan lama terisi otomatis. Tidak perlu ubah aturan database.

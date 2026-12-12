@@ -1,6 +1,14 @@
 // Riwayat versi — AutoSepakat Workshop · Copyright © SRISP 2026
-export const VERSION = '2.8.0';
+export const VERSION = '2.9.0';
 export const CHANGELOG = [
+  { v: '2.9.0', d: '12 Des 2026', items: [
+    'Kwitansi PDF ukuran ½ A4 mendatar (210 × 148 mm)',
+    'Cetak nota & kwitansi ½ A4: 1 lembar atau 2 rangkap (pelanggan + arsip) dalam 1 kertas A4',
+    'Tata letak nota & kwitansi 2 kolom: rincian di kiri, total + tanda tangan di kanan',
+  ] },
+  { v: '2.8.1', d: '12 Des 2026', items: [
+    'Kartu Dashboard bisa diketuk untuk melihat rincian: pendapatan, motor masuk, di bengkel, booking baru',
+  ] },
   { v: '2.8.0', d: '12 Des 2026', items: [
     'Pengingat Servis: daftar konsumen jatuh tempo + kirim WhatsApp sekali tekan dengan pesan otomatis',
     'Tanda sudah diingatkan / jangan ingatkan lagi, jumlah jatuh tempo di Dashboard',

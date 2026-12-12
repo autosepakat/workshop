@@ -1,5 +1,5 @@
 // Service worker — AutoSepakat Workshop · Copyright © SRISP 2026
-const CACHE = 'autosepakat-v2.8.0';
+const CACHE = 'autosepakat-v2.9.0';
 const SHELL = [
   './', './index.html', './booking.html', './style.css', './app.js', './db.js', './util.js', './pwa.js',
   './booking.js', './firebase-config.js', './theme.js', './guide.js', './receipt.js', './kwitansi.html', './kwitansi.js',

@@ -24,6 +24,12 @@ export const GUIDE = [
     <ul>
       <li><b>Status kas</b> — "Kas buka sejak …" atau "Kas belum dibuka" (tombol ke Kas Harian). Peringatan kuning bila kas kemarin belum ditutup.</li>
       <li><b>Pengingat gajian</b> (Management/Admin) — muncul 3 hari sebelum tanggal gajian.</li>
+      <li><b>Ketuk kartu ringkasan</b> untuk melihat rinciannya:
+        <ul><li><b>Pendapatan hari ini</b> — daftar transaksi lunas (jam, motor/pembeli, metode, kasir), total per metode bayar & per jenis (jasa/sparepart).</li>
+        <li><b>Motor masuk hari ini</b> — semua work order hari ini beserta statusnya.</li>
+        <li><b>Di bengkel sekarang</b> — dikelompokkan: siap diambil, dikerjakan, antri.</li>
+        <li><b>Booking baru</b> — jadwal booking yang belum diproses.</li></ul>
+        Ketuk salah satu baris untuk membuka transaksinya.</li>
       <li><b>Pendapatan hari ini</b> — total transaksi yang sudah lunas hari ini.</li>
       <li><b>Motor masuk hari ini</b> — jumlah work order yang dibuat hari ini.</li>
       <li><b>Di bengkel sekarang</b> — motor yang masih antri, dikerjakan, atau selesai tapi belum dibayar/diambil.</li>
@@ -83,7 +89,14 @@ export const GUIDE = [
     <ul>
       <li><b>Kirim ke WhatsApp</b> — membuka WA ke nomor pelanggan berisi link kwitansi (pelanggan bisa unduh PDF).</li>
       <li><b>Bagikan file PDF</b> — pilih WhatsApp lalu kontak pelanggan untuk mengirim file PDF-nya.</li>
-      <li><b>Unduh PDF</b> / <b>Cetak nota</b>.</li>
+      <li><b>Unduh PDF</b> — kwitansi berukuran <b>½ A4 mendatar</b> (210 × 148 mm).</li>
+      <li><b>Cetak kwitansi</b> / <b>Cetak nota rincian</b> — ukuran ½ A4. Pilih <b>1 lembar</b> (dicetak di bagian atas A4) atau <b>2 rangkap</b> (atas untuk pelanggan, bawah arsip bengkel), lalu gunting di garis putus-putus. Pilihan terakhir diingat.</li>
+    </ul>
+    <h4>Pengaturan printer</h4>
+    <ul>
+      <li>Kertas <b>A4 (HVS)</b>, orientasi <b>Portrait/Tegak</b>, skala <b>100% / Actual size</b>, margin <b>None/Tanpa</b>.</li>
+      <li>Matikan "Headers and footers" agar tidak muncul alamat web di kertas.</li>
+      <li>Transaksi dengan item sangat banyak (lebih dari 9) otomatis dicetak 1 lembar ukuran penuh.</li>
     </ul>
     <p>Kwitansi berisi nomor, tanggal lengkap, terbilang, cap LUNAS, watermark logo, QR code verifikasi & barcode. Pelanggan yang memindai QR akan melihat kwitansi asli dari database.</p>
     <p>Kwitansi bisa dibuka lagi kapan saja dari work order berstatus Lunas → <b>Kwitansi PDF & WhatsApp</b>.</p>

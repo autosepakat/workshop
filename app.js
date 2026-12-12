@@ -7,7 +7,7 @@ const SUPERADMIN_EMAIL = CFG.SUPERADMIN_EMAIL || '';
 const VAPID_KEY = CFG.VAPID_KEY || '';
 import { setupPWA, canInstall } from './pwa.js';
 import { setupTheme } from './theme.js';
-import { loadLibs, buildReceipt, receiptPDF, receiptUrl, receiptFileName, genToken } from './receipt.js';
+import { loadLibs, buildReceipt, receiptPDF, receiptUrl, receiptFileName, genToken, terbilang } from './receipt.js';
 import { VERSION, CHANGELOG } from './version.js';
 import { buildXlsx } from './xlsx.js';
 import { mechanicReportPDF, salarySlipPDF } from './pdfreport.js';
@@ -552,6 +552,67 @@ async function router() {
 /* =========================================================
    DASHBOARD
    ========================================================= */
+// Kartu ringkasan Dashboard yang bisa diketuk → rincian
+const kpiClick = (k, html) => html.replace('<div class="kpi', `<div data-k="${k}" role="button" tabindex="0" title="Ketuk untuk melihat rincian" class="kpi click`).replace('</div></div>', `</div><span class="kpi-go">${icon('back')}</span></div>`);
+function dashDetail(k, { lunas, masuk, aktif, bookBaru }) {
+  const jam = (iso) => (iso ? new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '-');
+  const who = (o) => (isJual(o) ? `<span class="sale-badge sm">${icon('cart')}Penjualan</span><div class="small">${esc(o.customerNama || 'Umum')}</div>` : `${plate(o.nopol)}<div class="small">${esc(o.kendaraan || '')} · ${esc(o.customerNama || '')}</div>`);
+  const closeOnNav = (form, close) => form.addEventListener('click', (e) => { if (e.target.closest('a[href^="#"], tr[data-href]')) setTimeout(close, 0); });
+  if (k === 'rev') {
+    const per = {};
+    lunas.forEach((o) => { const m = o.metodeBayar || '-'; per[m] = per[m] || { n: 0, t: 0 }; per[m].n++; per[m].t += Number(o.total) || 0; });
+    const jasaT = sum(lunas, (o) => sum((o.items || []).filter((i) => i.type === 'jasa'), (i) => lineNet(o, i)));
+    const partT = sum(lunas, (o) => sum((o.items || []).filter((i) => i.type === 'part'), (i) => lineNet(o, i)));
+    const notaD = sum(lunas, (o) => Number(o.diskon) || 0);
+    return modal({
+      title: 'Pendapatan Hari Ini', hideSubmit: true, wide: true, onOpen: closeOnNav,
+      body: `<div class="pay-total"><span>${lunas.length} transaksi lunas</span><strong>${rp(sum(lunas, (o) => o.total))}</strong></div>
+        <div class="grid-2 top0">
+          <div class="pl"><div class="pl-row sub"><span>Per metode bayar</span><span></span></div>
+            ${Object.entries(per).sort((a, b) => b[1].t - a[1].t).map(([m, v]) => `<div class="pl-row"><span>${esc(m)} (${v.n})</span><span>${rp(v.t)}</span></div>`).join('') || '<p class="muted small">-</p>'}</div>
+          <div class="pl"><div class="pl-row sub"><span>Per jenis</span><span></span></div>
+            <div class="pl-row"><span>Jasa</span><span>${rp(jasaT)}</span></div>
+            <div class="pl-row"><span>Sparepart</span><span>${rp(partT)}</span></div>
+            ${notaD ? `<div class="pl-row minus"><span>Diskon nota</span><span>− ${rp(notaD)}</span></div>` : ''}</div>
+        </div>
+        ${lunas.length ? table([
+          { label: 'Jam', render: (o) => `<b>${jam(o.paidAt)}</b><div class="muted small">${esc(o.no)}</div>` },
+          { label: 'Transaksi', render: who },
+          { label: 'Metode', render: (o) => esc(o.metodeBayar || '-') + `<div class="muted small">${esc(showName(o.kasir) || '')}</div>` },
+          { label: 'Total', cls: 'r', render: (o) => `<b>${rp(o.total)}</b>` },
+        ], [...lunas].sort((a, b) => (b.paidAt || '').localeCompare(a.paidAt || '')), { rowHref: (o) => `#order/${o.id}` }) : empty('Belum ada transaksi lunas hari ini.')}
+        <div class="btn-row wrap">${isAdmin() ? `<a class="btn sm" href="#laporan">${icon('chart')}Laporan lengkap</a>` : ''}<a class="btn sm ghost" href="#kas">${icon('cash')}Kas Harian</a></div>`,
+    });
+  }
+  if (k === 'in') return modal({
+    title: 'Motor Masuk Hari Ini', hideSubmit: true, wide: true, onOpen: closeOnNav,
+    body: masuk.length ? table([
+      { label: 'Masuk', render: (o) => `<b>${jam(o.createdAt)}</b><div class="muted small">${esc(o.no)}</div>` },
+      { label: 'Kendaraan', render: who },
+      { label: 'Keluhan', render: (o) => `<span class="small">${esc(o.keluhan || '-')}</span><div class="muted small">${esc(o.mechanicNama || 'Belum ada mekanik')}</div>` },
+      { label: 'Status', render: (o) => chip(o.status) + (o.status === 'lunas' ? `<div class="small">${rp(o.total)}</div>` : '') },
+    ], [...masuk].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')), { rowHref: (o) => `#order/${o.id}` }) : empty('Belum ada motor masuk hari ini.'),
+  });
+  if (k === 'act') {
+    const grp = [['selesai', 'Selesai — siap diambil / dibayar'], ['dikerjakan', 'Sedang dikerjakan'], ['antri', 'Antri']];
+    return modal({
+      title: 'Di Bengkel Sekarang', hideSubmit: true, wide: true, onOpen: closeOnNav,
+      body: aktif.length ? grp.map(([st, l]) => { const xs = aktif.filter((o) => o.status === st); return xs.length ? `<h4 class="sub-h">${l} (${xs.length})</h4><div class="queue">${xs.map(queueItem).join('')}</div>` : ''; }).join('')
+        + `<div class="btn-row"><a class="btn sm" href="#servis">${icon('wrench')}Buka menu Servis</a></div>` : empty('Tidak ada motor di bengkel.'),
+    });
+  }
+  if (k === 'book') return modal({
+    title: 'Booking Baru', hideSubmit: true, wide: true, onOpen: closeOnNav,
+    body: (bookBaru.length ? table([
+      { label: 'Jadwal', render: (b) => `<b>${fmtDate(b.tanggal)}</b><div class="muted small">${esc(b.jam || '')}</div>` },
+      { label: 'Pelanggan', render: (b) => `<b>${esc(b.nama)}</b><div class="muted small">${esc(b.hp || '')}</div>` },
+      { label: 'Kendaraan', render: (b) => `${plate(b.nopol)}<div class="small">${esc(b.kendaraan || '')}</div>` },
+      { label: 'Keluhan', render: (b) => `<span class="small">${esc(b.keluhan || '-')}</span>` },
+    ], [...bookBaru].sort((a, b) => `${a.tanggal}${a.jam}`.localeCompare(`${b.tanggal}${b.jam}`)), { rowHref: () => '#booking' }) : empty('Belum ada booking baru.'))
+      + `<div class="btn-row"><a class="btn sm primary" href="#booking">${icon('calendar')}Proses di menu Booking</a></div>`,
+  });
+}
+
 async function pageDashboard() {
   setTitle('Dashboard', `<a class="btn" href="#jual">${icon('cart')}<span>Jual</span></a><a class="btn primary" href="#servis-baru">${icon('plus')}<span>Servis Baru</span></a>`);
   const t = today();
@@ -559,7 +620,7 @@ async function pageDashboard() {
   // Hanya data yang dibutuhkan: antrean aktif + transaksi hari ini (bukan seluruh riwayat)
   const [aktifRaw, masuk, paidToday, parts, bookBaru, bookToday] = await Promise.all([
     db.find('orders', [['status', 'in', ACTIVE]]),
-    db.find('orders', [['createdAt', '>=', s0], ['createdAt', '<=', e0]]).then((r) => r.filter((o) => !isJual(o)).length),
+    db.find('orders', [['createdAt', '>=', s0], ['createdAt', '<=', e0]]).then((r) => r.filter((o) => !isJual(o))),
     db.find('orders', [['paidAt', '>=', s0], ['paidAt', '<=', e0]]),
     db.list('parts'),
     db.find('bookings', [['status', '==', 'baru']]),
@@ -593,10 +654,10 @@ async function pageDashboard() {
   ${gajian ? `<div class="notif-ask">${icon('wallet')}<div><b>${gajian}</b><small>Bayar gaji pokok + komisi mekanik sekaligus di menu Penggajian.</small></div>
     <a class="btn sm primary" href="#penggajian">Buka Penggajian</a></div>` : ''}
   <div class="kpis">
-    ${kpi('Pendapatan hari ini', rp(sum(lunas, (o) => o.total)), 'cash', `${lunas.length} transaksi lunas`, true)}
-    ${kpi('Motor masuk hari ini', masuk, 'wrench', 'work order dibuat')}
-    ${kpi('Di bengkel sekarang', aktif.length, 'clock', `${aktif.filter((o) => o.status === 'selesai').length} siap diambil`)}
-    ${kpi('Booking baru', bookBaru.length, 'calendar', `${bookToday} jadwal hari ini`)}
+    ${kpiClick('rev', kpi('Pendapatan hari ini', rp(sum(lunas, (o) => o.total)), 'cash', `${lunas.length} transaksi lunas`, true))}
+    ${kpiClick('in', kpi('Motor masuk hari ini', masuk.length, 'wrench', 'work order dibuat'))}
+    ${kpiClick('act', kpi('Di bengkel sekarang', aktif.length, 'clock', `${aktif.filter((o) => o.status === 'selesai').length} siap diambil`))}
+    ${kpiClick('book', kpi('Booking baru', bookBaru.length, 'calendar', `${bookToday} jadwal hari ini`))}
   </div>
   <div class="cols">
     <section class="card">
@@ -614,6 +675,11 @@ async function pageDashboard() {
       </section>
     </div>
   </div>`;
+  const kpiOpen = (k) => dashDetail(k, { lunas, masuk, aktif, bookBaru });
+  $$('[data-k]').forEach((el) => {
+    el.onclick = () => kpiOpen(el.dataset.k);
+    el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); kpiOpen(el.dataset.k); } };
+  });
   $('#nAsk') && ($('#nAsk').onclick = async () => {
     try { const push = await enableNotifications(); toast(push ? 'Notifikasi aktif (termasuk saat aplikasi ditutup)' : 'Notifikasi aktif saat aplikasi terbuka'); pageDashboard(); }
     catch (e) { toast(e.message, 'err'); }
@@ -1961,7 +2027,8 @@ function receiptModal(o, justPaid = false) {
         ${canShareFile ? `<button type="button" class="kw-opt" data-k="share">${icon('share')}<b>Bagikan file PDF</b><small>Pilih WhatsApp lalu kontak pelanggan</small></button>` : ''}
         <button type="button" class="kw-opt" data-k="dl">${icon('download')}<b>Unduh PDF</b><small>Simpan kwitansi ke perangkat</small></button>
         <button type="button" class="kw-opt" data-k="view">${icon('receipt')}<b>Lihat kwitansi online</b><small>Halaman verifikasi + QR code</small></button>
-        <button type="button" class="kw-opt" data-k="print">${icon('printer')}<b>Cetak nota</b><small>Printer A5</small></button>
+        <button type="button" class="kw-opt" data-k="printkw">${icon('printer')}<b>Cetak kwitansi</b><small>½ A4 — 1 lembar atau 2 rangkap</small></button>
+        <button type="button" class="kw-opt" data-k="print">${icon('printer')}<b>Cetak nota rincian</b><small>½ A4 — 1 lembar atau 2 rangkap</small></button>
       </div>`,
     onOpen(form) {
       prep.then(() => { $('#kwPrep', form).innerHTML = `${icon('check')}<span>Kwitansi siap · ${esc(receiptFileName(rec))}</span>`; $('#kwPrep', form).classList.add('ok'); })
@@ -1983,7 +2050,8 @@ function receiptModal(o, justPaid = false) {
         } else if (k === 'view') {
           await prep.catch(() => {});
           window.open(url, '_blank', 'noopener');
-        } else if (k === 'print') printNota(o);
+        } else if (k === 'printkw') { await prep; printKwitansi(rec, url); }
+        else if (k === 'print') printNota(o);
       }));
     },
   });
@@ -1998,42 +2066,112 @@ function waMessage(o) {
   return `Halo ${o.customerNama}, motor ${o.nopol} (${o.kendaraan}) sudah SELESAI diservis di ${st.nama}.\n\nRincian:\n${rincian}${o.diskon ? `\n- Diskon: -${rp(o.diskon)}` : ''}\nTotal: ${rp(o.total)}\n\nSilakan diambil${st.jamBuka ? ` (jam buka ${st.jamBuka})` : ''}. Terima kasih.`;
 }
 
+/* =========================================================
+   CETAK ½ A4 (210 × 148 mm, mendatar) — nota & kwitansi
+   Kertas A4 tegak dibagi 2: 1 lembar (bagian atas) atau 2 rangkap
+   (atas = pelanggan, bawah = arsip bengkel) lalu digunting di garis putus-putus.
+   ========================================================= */
+const HALF_MAX_ITEMS = 9;
+function printSheets(halves, auto = false) {
+  $('#print-area').innerHTML = halves.map((h, i) => `<div class="half ${auto ? 'auto' : ''}">${i ? '<span class="cut">✂ - - - gunting di sini - - -</span>' : ''}${h}</div>`).join('');
+  const imgs = $$('#print-area img');
+  let left = imgs.length;
+  const go = () => setTimeout(() => window.print(), 120);
+  if (!left) return go();
+  imgs.forEach((im) => { if (im.complete) { if (!--left) go(); } else im.onload = im.onerror = () => { if (!--left) go(); }; });
+}
+function choosePrint(title, build, nItems = 0) {
+  if (nItems > HALF_MAX_ITEMS) {
+    toast(`Item banyak (${nItems}) — dicetak 1 lembar ukuran penuh`);
+    return printSheets([build('')], true);
+  }
+  const pref = (() => { try { return localStorage.getItem('as_print') || '2'; } catch { return '2'; } })();
+  modal({
+    title, submit: 'Cetak',
+    body: `<div class="print-pick">
+      <label class="${pref === '1' ? 'on' : ''}"><input type="radio" name="rangkap" value="1" ${pref === '1' ? 'checked' : ''}><span class="pp-ic one"><i></i></span><b>1 lembar</b><small>½ A4 bagian atas — sisa kertas bisa dipakai lagi</small></label>
+      <label class="${pref === '2' ? 'on' : ''}"><input type="radio" name="rangkap" value="2" ${pref === '2' ? 'checked' : ''}><span class="pp-ic two"><i></i><i></i></span><b>2 rangkap</b><small>Atas: lembar pelanggan · bawah: arsip bengkel</small></label>
+    </div>
+    <p class="muted small">Atur printer: kertas <b>A4</b>, orientasi <b>Portrait / Tegak</b>, skala <b>100% / Actual size</b>, margin <b>None</b>. Gunting di garis putus-putus.</p>`,
+    onOpen(form) { form.addEventListener('change', () => $$('.print-pick label', form).forEach((l) => l.classList.toggle('on', l.querySelector('input').checked))); },
+    onSubmit: (_, form) => {
+      const v = form.querySelector('[name=rangkap]:checked')?.value || '2';
+      try { localStorage.setItem('as_print', v); } catch {}
+      setTimeout(() => printSheets(v === '2' ? [build('Lembar Pelanggan'), build('Arsip Bengkel')] : [build('')]), 60);
+    },
+  });
+}
+const halfHead = (st, title, no, tgl, label) => `
+  <div class="nh-top"><img src="logo.png" alt="">
+    <div class="nh-shop"><b>${esc(st.nama)}</b><br>${esc(st.alamat || '')}${st.hp ? '<br>Telp/WA ' + esc(st.hp) : ''}</div></div>
+  <div class="nh-title"><b>${title}</b><span>No. ${esc(no)} · ${esc(tgl)}</span>${label ? `<em>${label}</em>` : ''}</div>`;
+
 function printNota(o) {
-  const st = S.settings;
-  const items = o.items || [];
-  const jual = isJual(o);
-  const sub = sum(items, (i) => i.qty * i.harga);
-  const dItem = sum(items, (i) => itemDisc(o, i));
-  const total = calcTotal(o);
+  const st = S.settings, items = o.items || [], jual = isJual(o);
+  const sub = sum(items, (i) => i.qty * i.harga), dItem = sum(items, (i) => itemDisc(o, i)), total = calcTotal(o);
   const jenis = jual ? 'PENJUALAN' : 'SERVIS';
   const judul = o.status === 'lunas' ? `NOTA ${jenis}` : o.status === 'selesai' ? `TAGIHAN ${jenis}` : `ESTIMASI BIAYA ${jenis}`;
   const meta = jual
-    ? `<tr><td>No.</td><td>${esc(o.no)}</td><td>Tanggal</td><td>${fmtDT(o.paidAt || o.createdAt)}</td></tr>
-       <tr><td>Pembeli</td><td>${esc(o.customerNama)}</td><td>Jenis</td><td>Penjualan sparepart</td></tr>`
-    : `<tr><td>No.</td><td>${esc(o.no)}</td><td>Tanggal</td><td>${fmtDT(o.paidAt || o.createdAt)}</td></tr>
-      <tr><td>Pelanggan</td><td>${esc(o.customerNama)}</td><td>No. Polisi</td><td><b>${esc(o.nopol)}</b></td></tr>
-      <tr><td>Kendaraan</td><td>${esc(o.kendaraan || '-')}</td><td>Kilometer</td><td>${o.km ? num(o.km) + ' km' : '-'}</td></tr>
-      ${o.noMesin ? `<tr><td>No. Mesin</td><td colspan="3">${esc(o.noMesin)}</td></tr>` : ''}
-      <tr><td>Mekanik</td><td>${esc(o.mechanicNama || '-')}</td><td>Keluhan</td><td>${esc(o.keluhan || '-')}</td></tr>`;
-  $('#print-area').innerHTML = `<div class="nota">
-    <div class="nota-head"><img src="logo.png" alt=""><div class="nota-shop"><b>${esc(st.nama)}</b><br>${esc(st.alamat)}${st.hp ? '<br>Telp/WA ' + esc(st.hp) : ''}</div></div>
-    <div class="nota-title">${judul}</div>
-    <table class="nota-meta">${meta}</table>
-    <table class="nota-items"><thead><tr><th>Uraian</th><th>Qty</th><th>Harga</th><th>Jumlah</th></tr></thead>
-      <tbody>${items.map((i) => { const d = itemDisc(o, i); return `<tr><td>${esc(i.nama)}${d ? `<br><small>Diskon − ${rp(d)}</small>` : ''}</td><td>${num(i.qty)}</td><td>${rp(i.harga)}</td><td>${d ? `<s>${rp(i.qty * i.harga)}</s><br>` : ''}${rp(lineNet(o, i))}</td></tr>`; }).join('') || '<tr><td colspan="4">-</td></tr>'}</tbody></table>
-    <table class="nota-tot"><tr><td>Subtotal</td><td>${rp(sub)}</td></tr>
-      ${dItem ? `<tr><td>Diskon item</td><td>− ${rp(dItem)}</td></tr>` : ''}
-      ${o.diskon ? `<tr><td>Diskon nota</td><td>− ${rp(o.diskon)}</td></tr>` : ''}
-      <tr class="grand"><td>TOTAL</td><td>${rp(total)}</td></tr>
-      ${o.status === 'lunas' ? `<tr><td>Dibayar (${esc(o.metodeBayar)})</td><td>${rp(o.dibayar)}</td></tr><tr><td>Kembali</td><td>${rp(o.kembali)}</td></tr>` : ''}</table>
-    ${o.catatan ? `<p class="nota-note"><b>Catatan:</b> ${esc(o.catatan)}</p>` : ''}
-    ${st.catatanNota ? `<p class="nota-note">${esc(st.catatanNota)}</p>` : ''}
-    <div class="nota-sign"><div>${jual ? 'Pembeli' : 'Pelanggan'}<br><br><br>( ${esc(o.customerNama)} )</div><div>Hormat kami<br><br><br>( ${esc(showName(o.kasir || S.staff?.nama || ''))} )</div></div>
-    <div class="nota-foot">Copyright © SRISP 2026</div>
+    ? [['Pembeli', esc(o.customerNama || 'Umum')], ['Jenis', 'Penjualan sparepart']]
+    : [['Pelanggan', esc(o.customerNama)], ['No. Polisi', `<b>${esc(o.nopol)}</b>`], ['Kendaraan', esc(o.kendaraan || '-')], ['No. Mesin', esc(o.noMesin || '-')],
+       ['Kilometer', o.km ? num(o.km) + ' km' : '-'], ['Mekanik', esc(o.mechanicNama || '-')], ['Keluhan', esc(o.keluhan || '-'), 3]];
+  const build = (label) => `<div class="nota nota-h">
+    ${halfHead(st, judul, o.no, fmtDT(o.paidAt || o.createdAt), label)}
+    <div class="nh-body">
+      <div class="nh-left">
+        <table class="nh-meta"><tr>${meta.map(([k, v, span], i) => `<td>${k}</td><td ${span ? `colspan="${span}"` : ''}>${v}</td>${(i % 2 || span) && i < meta.length - 1 ? '</tr><tr>' : ''}`).join('')}</tr></table>
+        <table class="nota-items"><thead><tr><th>Uraian</th><th>Qty</th><th>Harga</th><th>Jumlah</th></tr></thead>
+          <tbody>${items.map((i) => { const d = itemDisc(o, i); return `<tr><td>${esc(i.nama)}${d ? ` <small>(diskon − ${rp(d)})</small>` : ''}</td><td>${num(i.qty)}</td><td>${rp(i.harga)}</td><td>${rp(lineNet(o, i))}</td></tr>`; }).join('') || '<tr><td colspan="4">-</td></tr>'}</tbody></table>
+        ${o.catatan ? `<p class="nota-note"><b>Catatan:</b> ${esc(o.catatan)}</p>` : ''}
+      </div>
+      <div class="nh-right">
+        <table class="nota-tot"><tr><td>Subtotal</td><td>${rp(sub)}</td></tr>
+          ${dItem ? `<tr><td>Diskon item</td><td>− ${rp(dItem)}</td></tr>` : ''}
+          ${o.diskon ? `<tr><td>Diskon nota</td><td>− ${rp(o.diskon)}</td></tr>` : ''}
+          <tr class="grand"><td>TOTAL</td><td>${rp(total)}</td></tr>
+          ${o.status === 'lunas' ? `<tr><td>Dibayar (${esc(o.metodeBayar)})</td><td>${rp(o.dibayar)}</td></tr><tr><td>Kembali</td><td>${rp(o.kembali)}</td></tr>` : ''}</table>
+        ${st.catatanNota ? `<p class="nota-note">${esc(st.catatanNota)}</p>` : ''}
+        <div class="nota-sign"><div>${jual ? 'Pembeli' : 'Pelanggan'}<br><br><br>( ${esc(o.customerNama || '')} )</div><div>Hormat kami<br><br><br>( ${esc(showName(o.kasir || S.staff?.nama || ''))} )</div></div>
+      </div>
+    </div>
+    <div class="nota-foot">Copyright © SRISP 2026 · ${esc(st.nama)}</div>
   </div>`;
-  const img = $('#print-area img');
-  const go = () => setTimeout(() => window.print(), 80);
-  img.complete ? go() : (img.onload = img.onerror = go);
+  choosePrint(o.status === 'lunas' ? 'Cetak Nota (½ A4)' : 'Cetak Estimasi (½ A4)', build, items.length);
+}
+
+async function printKwitansi(r, url) {
+  await loadLibs();
+  const st = S.settings, jual = r.jenis === 'jual';
+  const qr = window.qrcode(0, 'M'); qr.addData(url); qr.make();
+  const bar = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  window.JsBarcode(bar, r.receiptNo, { format: 'CODE128', displayValue: false, margin: 0, height: 34, width: 1.4 });
+  const meta = jual ? [['Jenis', 'Penjualan sparepart'], ['Metode', esc(r.metodeBayar || '-')]]
+    : [['No. Polisi', `<b>${esc(r.nopol)}</b>`], ['Kendaraan', esc(r.kendaraan || '-')], ['No. Mesin', esc(r.noMesin || '-')], ['Kilometer', r.km ? num(r.km) + ' km' : '-'], ['Mekanik', esc(r.mechanicNama || '-')], ['Kasir', esc(showName(r.kasir) || '-')]];
+  const build = (label) => `<div class="nota nota-h kw-h">
+    ${halfHead(st, 'KWITANSI PEMBAYARAN', r.receiptNo, fmtDT(r.tanggal), label)}
+    <div class="nh-body">
+      <div class="nh-left">
+        <table class="nh-kw"><tr><td>Telah terima dari</td><td><b>${esc(r.customerNama)}</b></td></tr>
+          <tr><td>Uang sejumlah</td><td><b><i>${esc(terbilang(r.total))}</i></b></td></tr>
+          <tr><td>Untuk pembayaran</td><td>${jual ? `Pembelian sparepart, No. ${esc(r.orderNo)}` : `Servis ${esc(r.nopol)} (${esc(r.kendaraan || '-')}), No. ${esc(r.orderNo)}`}</td></tr></table>
+        <table class="nh-meta"><tr>${meta.map(([k, v], i) => `<td>${k}</td><td>${v}</td>${i % 2 && i < meta.length - 1 ? '</tr><tr>' : ''}`).join('')}</tr></table>
+        <table class="nota-items"><thead><tr><th>Uraian</th><th>Qty</th><th>Harga</th><th>Jumlah</th></tr></thead>
+          <tbody>${(r.items || []).map((i) => `<tr><td>${esc(i.nama)}${i.diskon ? ` <small>(diskon − ${rp(i.diskon)})</small>` : ''}</td><td>${num(i.qty)}</td><td>${rp(i.harga)}</td><td>${rp(i.qty * i.harga - (i.diskon || 0))}</td></tr>`).join('') || '<tr><td colspan="4">-</td></tr>'}</tbody></table>
+      </div>
+      <div class="nh-right">
+        <table class="nota-tot"><tr><td>Subtotal</td><td>${rp(r.subtotal)}</td></tr>
+          ${r.diskonItem ? `<tr><td>Diskon item</td><td>− ${rp(r.diskonItem)}</td></tr>` : ''}
+          ${r.diskon ? `<tr><td>Diskon nota</td><td>− ${rp(r.diskon)}</td></tr>` : ''}
+          <tr class="grand"><td>TOTAL</td><td>${rp(r.total)}</td></tr>
+          <tr><td>Dibayar (${esc(r.metodeBayar || '-')})</td><td>${rp(r.dibayar)}</td></tr><tr><td>Kembali</td><td>${rp(r.kembali)}</td></tr></table>
+        <div class="kw-stamp">LUNAS</div>
+        <div class="kw-bottom"><div class="kw-qr">${qr.createSvgTag(2, 0)}</div>
+          <div class="kw-sig"><span>Hormat kami,</span><b>${esc(showName(r.kasir) || st.nama)}</b><div class="kw-bar">${bar.outerHTML}</div><code>${esc(r.receiptNo)}</code></div></div>
+      </div>
+    </div>
+    <div class="nota-foot">Kwitansi sah · pindai QR untuk verifikasi · Copyright © SRISP 2026</div>
+  </div>`;
+  choosePrint('Cetak Kwitansi (½ A4)', build, (r.items || []).length);
 }
 
 /* =========================================================

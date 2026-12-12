@@ -1,6 +1,22 @@
 // Riwayat versi — AutoSepakat Workshop · Copyright © SRISP 2026
-export const VERSION = '2.6.0';
+export const VERSION = '2.7.1';
 export const CHANGELOG = [
+  { v: '2.7.1', d: '12 Des 2026', items: [
+    'No. mesin wajib saat input kendaraan + cek duplikasi otomatis',
+    'Motor ganti pelat tetap satu data (riwayat servis tidak terpecah)',
+    'No. mesin tampil di work order, nota & kwitansi',
+  ] },
+  { v: '2.7.0', d: '12 Des 2026', items: [
+    'Kas Harian: buka & tutup kas dengan hitung pecahan, selisih otomatis, setoran ke Management',
+    'Pop-up buka kas saat login & pengingat tutup kas di jam yang ditentukan',
+    'Koreksi salah input: kasir mengajukan, Management menyetujui, perubahan diterapkan otomatis',
+    'Menu Persetujuan terpadu: diskon, koreksi, dan verifikasi setoran kas',
+    'Sumber uang pengeluaran (laci kas / dana Management); panduan diperbarui menyeluruh',
+  ] },
+  { v: '2.6.1', d: '12 Des 2026', items: [
+    'Gaji pokok + komisi mekanik dibayar sekaligus di hari gajian, satu slip',
+    'Tanggal gajian di Pengaturan + pengingat di Dashboard',
+  ] },
   { v: '2.6.0', d: '12 Des 2026', items: [
     'Penggajian: gaji pokok semua karyawan (kasir, admin, mekanik), bayar dengan bonus/potongan, slip gaji PDF & WhatsApp',
     'Menu Gaji Saya untuk kasir & admin',

@@ -4,14 +4,17 @@ export const GUIDE = [
   {
     id: 'mulai', title: 'Alur kerja harian (mulai di sini)', icon: 'play', roles: ['office'],
     html: `
-    <p>Urutan kerja servis dari motor datang sampai pelanggan pulang:</p>
+    <p>Urutan kerja harian dari buka bengkel sampai tutup:</p>
     <ol class="flow">
+      <li><b>Buka kas</b> — kasir menghitung uang modal di laci lalu <i>Buka Kas</i> (muncul otomatis saat login). Tanpa kas dibuka, kasir tidak bisa menerima pembayaran.</li>
       <li><b>Motor datang / booking</b> — buka <a href="#servis-baru">Servis Baru</a>, atau dari <a href="#booking">Booking</a> tekan <i>Buat Work Order</i>.</li>
       <li><b>Isi data</b> — ketik no. polisi; jika motor pernah servis, data motor & pemilik terisi otomatis. Isi keluhan & pilih mekanik.</li>
       <li><b>Mulai Kerjakan</b> — status jadi <i>Dikerjakan</i>. Tambahkan <b>jasa</b> & <b>sparepart</b> yang dipakai.</li>
       <li><b>Tandai Selesai</b> — stok sparepart terpotong otomatis. Kirim kabar via tombol <i>Kabari Pelanggan (WA)</i>.</li>
       <li><b>Terima Pembayaran</b> — pilih metode, isi uang diterima, simpan. Status jadi <i>Lunas</i>.</li>
       <li><b>Kwitansi</b> — langsung muncul pilihan: kirim ke WhatsApp pelanggan, bagikan PDF, unduh, atau cetak.</li>
+      <li><b>Tutup kas</b> — akhir hari (ada pengingat di jam tutup kas): hitung uang per pecahan → <i>Tutup Kas</i> → serahkan setoran ke Management.</li>
+      <li><b>Management memverifikasi</b> setoran di menu <i>Persetujuan</i>.</li>
     </ol>
     <p class="tip">Semua langkah di atas tercatat di Jejak Aktivitas (siapa & jam berapa).</p>`,
   },
@@ -19,6 +22,8 @@ export const GUIDE = [
     id: 'dashboard', title: 'Dashboard', icon: 'dashboard', roles: ['office'],
     html: `
     <ul>
+      <li><b>Status kas</b> — "Kas buka sejak …" atau "Kas belum dibuka" (tombol ke Kas Harian). Peringatan kuning bila kas kemarin belum ditutup.</li>
+      <li><b>Pengingat gajian</b> (Management/Admin) — muncul 3 hari sebelum tanggal gajian.</li>
       <li><b>Pendapatan hari ini</b> — total transaksi yang sudah lunas hari ini.</li>
       <li><b>Motor masuk hari ini</b> — jumlah work order yang dibuat hari ini.</li>
       <li><b>Di bengkel sekarang</b> — motor yang masih antri, dikerjakan, atau selesai tapi belum dibayar/diambil.</li>
@@ -34,9 +39,17 @@ export const GUIDE = [
     <ol>
       <li>Tekan <b>Servis Baru</b>.</li>
       <li>Ketik <b>no. polisi</b> lalu pindah kolom. Jika terdaftar, muncul keterangan hijau berisi pemilik & riwayat servis terakhir.</li>
+      <li>Isi <b>No. Mesin</b> (wajib) — lihat di STNK. Motor lama yang belum punya no. mesin wajib dilengkapi saat servis berikutnya.</li>
       <li>Isi nama & no. WhatsApp (untuk kirim kwitansi), keluhan, mekanik, dan estimasi selesai (opsional).</li>
       <li>Tekan <b>Buat Work Order</b>. Motor baru & pelanggan baru otomatis didaftarkan.</li>
     </ol>
+    <h4>No. mesin & pencegahan data dobel</h4>
+    <ul>
+      <li>Satu no. mesin hanya boleh dimiliki satu kendaraan. Huruf besar/kecil, spasi & tanda strip diabaikan saat dicek.</li>
+      <li>Jika no. mesin sudah terdaftar dengan no. polisi lain, muncul peringatan merah dengan 2 pilihan:
+        <b>Ini motor yang sama (pelat berganti)</b> → data motor & riwayat servis tetap satu, no. polisi diperbarui (pelat lama tetap tercatat); atau <b>Saya salah ketik</b>.</li>
+      <li>No. mesin tampil di work order, nota, dan kwitansi.</li>
+    </ul>
     <h4>Menambah pekerjaan</h4>
     <ul>
       <li><b>+ Jasa</b> — pilih dari Daftar Jasa (harga otomatis).</li>
@@ -74,12 +87,87 @@ export const GUIDE = [
     </ul>
     <p>Kwitansi berisi nomor, tanggal lengkap, terbilang, cap LUNAS, watermark logo, QR code verifikasi & barcode. Pelanggan yang memindai QR akan melihat kwitansi asli dari database.</p>
     <p>Kwitansi bisa dibuka lagi kapan saja dari work order berstatus Lunas → <b>Kwitansi PDF & WhatsApp</b>.</p>
+    <p class="tip">Kasir wajib <b>membuka kas</b> sebelum bisa menerima pembayaran. Pembayaran tunai otomatis masuk perhitungan laci; transfer/QRIS/debit tidak.</p>
     <h4>Salah input pembayaran?</h4>
     <ul>
+      <li><b>Kasir</b>: buka transaksinya → <b>Ajukan Koreksi (salah input)</b> → tunggu persetujuan Management. Lihat bagian <i>Koreksi Salah Input</i>.</li>
       <li><b>Admin/Management</b>: tekan <b>Batalkan Pembayaran</b> → status kembali Selesai & kwitansi dibatalkan → perbaiki → bayar ulang.</li>
-      <li><b>Kasir</b>: hubungi Admin.</li>
       <li><b>Management</b> dapat <b>Hapus WO</b> permanen (stok kembali, jasa & kwitansi ikut terhapus).</li>
     </ul>`,
+  },
+  {
+    id: 'kas', title: 'Kas Harian (buka & tutup kas)', icon: 'cash', roles: ['office'],
+    html: `
+    <p>Kas harian mencocokkan <b>uang di laci</b> dengan catatan aplikasi, setiap hari.</p>
+    <p><b>Seharusnya di laci = modal awal + penerimaan TUNAI − pengeluaran tunai dari laci.</b> Transfer, QRIS & debit tidak dihitung karena tidak masuk laci.</p>
+    <h4>Buka kas (pagi)</h4>
+    <ol>
+      <li>Saat kasir login, muncul pop-up <b>Buka Kas</b> (atau menu <b>Kas Harian</b> → <i>Buka Kas</i>).</li>
+      <li>Hitung uang modal/kembalian di laci → isi <b>Uang modal di laci</b>. Angka otomatis terisi dari sisa laci penutupan terakhir.</li>
+      <li>Tekan <b>Buka kas</b>. Menu Kas Harian bertanda hijau <i>Buka</i>.</li>
+    </ol>
+    <h4>Selama hari berjalan</h4>
+    <ul>
+      <li>Setiap pembayaran tunai otomatis tercatat masuk laci.</li>
+      <li>Pengeluaran tunai yang dicatat kasir (mis. beli bensin, konsumsi) otomatis dihitung keluar dari laci.</li>
+      <li>Kas yang masih tutup → kasir tidak bisa menerima pembayaran sampai kas dibuka.</li>
+    </ul>
+    <h4>Tutup kas (akhir hari)</h4>
+    <ol>
+      <li>Pada <b>jam tutup kas</b> (diatur Management di Pengaturan, default 17:00) muncul pop-up pengingat. Bila masih ada transaksi pilih <i>Nanti</i>; pengingat muncul lagi 30 menit kemudian.</li>
+      <li>Menu <b>Kas Harian</b> → <b>Tutup Kas</b>. Isi jumlah lembar/koin tiap pecahan — total dihitung otomatis.</li>
+      <li>Isi <b>Disetor ke Management</b> (otomatis = uang fisik − modal awal). Sisanya tetap di laci sebagai modal besok.</li>
+      <li>Tekan <b>Tutup kas</b>. Hasil langsung tampil: <b>COCOK</b>, <b>LEBIH</b>, atau <b>KURANG</b>. Bila ada selisih, isi penjelasannya.</li>
+      <li>Serahkan uang setoran ke Management.</li>
+    </ol>
+    <p class="tip">Kasir tidak melihat angka "seharusnya" sebelum menutup kas — uang dihitung apa adanya agar hasilnya jujur. Kas kemarin yang lupa ditutup harus ditutup dulu sebelum transaksi hari ini.</p>
+    <div data-role="admin">
+    <h4>Management / Admin (akses penuh)</h4>
+    <ul>
+      <li>Melihat <b>seharusnya di laci</b> secara langsung (live) selama kas buka.</li>
+      <li>Bisa <b>buka kas</b> (atas nama kasir yang bertugas) dan <b>tutup kas</b> kapan saja.</li>
+      <li>Setiap kas ditutup → bunyi + notifikasi, masuk menu <b>Persetujuan</b> → <b>Verifikasi setoran</b>: isi uang setoran yang benar-benar diterima.</li>
+      <li>Di riwayat kas: <b>Rincian</b> (daftar penerimaan & pengeluaran laci, pecahan), <b>Ubah</b>, <b>Buka ulang</b>, <b>Hapus</b>, dan unduh <b>Excel</b>.</li>
+      <li>Saat mencatat pengeluaran tunai atau belanja stok, pilih <b>Sumber uang</b>: "laci kas kasir" bila uangnya diambil dari laci, atau "Dana Management".</li>
+    </ul>
+    </div>`,
+  },
+  {
+    id: 'koreksi', title: 'Koreksi Salah Input (kasir → persetujuan Management)', icon: 'edit', roles: ['office'],
+    html: `
+    <p>Kasir <b>tidak bisa mengubah atau menghapus</b> data yang sudah tersimpan (transaksi lunas, pengeluaran, kas yang sudah ditutup). Bila salah input, kasir <b>mengajukan koreksi</b> dan Management yang memutuskan. Setelah disetujui, perubahan <b>diterapkan otomatis</b> oleh aplikasi.</p>
+    <table class="g-tbl"><tr><th>Salah input</th><th>Di mana mengajukan</th><th>Pilihan koreksi</th><th>Jika disetujui</th></tr>
+      <tr><td>Metode bayar salah (mis. Tunai padahal Transfer)</td><td>Buka transaksi lunas → <b>Ajukan Koreksi</b></td><td>Salah metode bayar</td><td>Metode diganti, kwitansi diperbarui, hitungan kas ikut menyesuaikan</td></tr>
+      <tr><td>Item, harga, jumlah, atau pelanggan salah</td><td>Buka transaksi lunas → <b>Ajukan Koreksi</b></td><td>Batalkan pembayaran</td><td>Pembayaran dibatalkan (penjualan: stok kembali). Kasir memperbaiki lalu <b>bayar ulang</b></td></tr>
+      <tr><td>Pengeluaran salah jumlah/tanggal/metode/keterangan</td><td>Pengeluaran → tombol <b>Koreksi</b> di baris tersebut</td><td>Ubah data</td><td>Data pengeluaran diperbarui</td></tr>
+      <tr><td>Pengeluaran dobel / tidak jadi</td><td>Pengeluaran → <b>Koreksi</b></td><td>Hapus</td><td>Pengeluaran dihapus</td></tr>
+      <tr><td>Salah hitung uang saat tutup kas</td><td>Kas Harian → riwayat → <b>Ajukan koreksi</b></td><td>Buka ulang kas</td><td>Kas terbuka lagi, kasir menghitung & menutup ulang</td></tr></table>
+    <h4>Langkah kasir</h4>
+    <ol>
+      <li>Tekan <b>Ajukan Koreksi</b> → pilih jenis koreksi → isi data yang benar (bila ada) → tulis <b>alasan</b> → <b>Kirim ke Management</b>.</li>
+      <li>Data <b>belum berubah</b> sampai disetujui. Status terlihat di <b>Kas Harian › Pengajuan Koreksi Saya</b>.</li>
+      <li>Saat Management memutuskan, layar kasir berbunyi dengan pesan <i>disetujui</i> / <i>ditolak</i> (beserta alasannya).</li>
+      <li>Untuk "batalkan pembayaran": setelah disetujui, buka transaksi → perbaiki → <b>Terima Pembayaran</b> lagi.</li>
+    </ol>
+    <div data-role="admin">
+    <h4>Management / Admin</h4>
+    <ul>
+      <li>Pengajuan masuk ke menu <b>Persetujuan</b> (bunyi + notifikasi), lengkap dengan data sebelum → sesudah dan alasannya.</li>
+      <li><b>Setujui & terapkan</b> → aplikasi langsung menjalankan koreksinya. <b>Tolak</b> → isi alasan untuk kasir.</li>
+      <li>Jika datanya sudah berubah sebelum diputuskan (mis. sudah dibatalkan), pengajuan otomatis <i>kedaluwarsa</i>.</li>
+      <li>Admin/Management tetap bisa mengoreksi langsung tanpa pengajuan. Semua tercatat di Jejak Aktivitas.</li>
+    </ul>
+    </div>`,
+  },
+  {
+    id: 'persetujuan', title: 'Persetujuan (diskon, koreksi, setoran kas)', icon: 'shield', roles: ['admin'],
+    html: `
+    <p>Satu tempat untuk semua yang menunggu keputusan Management. Angka merah di menu = jumlah yang menunggu; setiap pengajuan baru berbunyi & muncul notifikasi.</p>
+    <table class="g-tbl"><tr><th>Jenis</th><th>Dari</th><th>Tombol</th></tr>
+      <tr><td><span class="tag">Diskon</span></td><td>Kasir minta diskon item/nota</td><td>Setujui / Tolak</td></tr>
+      <tr><td><span class="tag part">Koreksi</span></td><td>Kasir salah input transaksi, pengeluaran, atau kas</td><td>Setujui & terapkan / Tolak</td></tr>
+      <tr><td><span class="tag">Tutup kas</span></td><td>Kasir menutup kas (fisik, seharusnya, selisih, setoran)</td><td>Verifikasi setoran</td></tr></table>
+    <p>Tab <b>Riwayat</b> menampilkan keputusan diskon & koreksi per periode.</p>`,
   },
   {
     id: 'jual', title: 'Jual Sparepart (tanpa servis)', icon: 'cart', roles: ['office'],
@@ -93,7 +181,7 @@ export const GUIDE = [
     <ul>
       <li>Penjualan yang belum dibayar berstatus <i>Draft</i> dan tampil di menu Servis › tab Aktif.</li>
       <li>Masuk laporan sebagai penjualan sparepart, tanpa mekanik & tanpa komisi.</li>
-      <li>Salah input setelah lunas: Admin/Management tekan <i>Batalkan Pembayaran</i> (stok kembali, status Draft).</li>
+      <li>Salah input setelah lunas: kasir <i>Ajukan Koreksi</i>; setelah disetujui stok kembali & status Draft. Admin/Management bisa langsung <i>Batalkan Pembayaran</i>.</li>
     </ul>`,
   },
   {
@@ -110,7 +198,7 @@ export const GUIDE = [
     <div data-role="admin">
     <h4>Management / Admin — menyetujui</h4>
     <ul>
-      <li>Permintaan baru berbunyi + notifikasi, dan muncul di menu <b>Persetujuan Diskon</b> (angka merah).</li>
+      <li>Permintaan baru berbunyi + notifikasi, dan muncul di menu <b>Persetujuan</b> (angka merah).</li>
       <li>Tekan <b>Setujui</b> → diskon langsung diterapkan ke transaksi kasir. Atau <b>Tolak</b> dengan alasan.</li>
       <li>Admin/Management juga bisa langsung memberi diskon lewat ikon label tanpa persetujuan.</li>
       <li>Semua diskon tercatat di Jejak Aktivitas dan tampil terpisah di Laporan (diskon jasa, sparepart, nota).</li>
@@ -141,7 +229,8 @@ export const GUIDE = [
     <ul>
       <li>Halaman menampilkan <b>50 pelanggan terbaru</b>. Untuk pelanggan lain, ketik <b>nama</b>, <b>no. HP</b>, atau <b>no. polisi</b> lalu tekan <b>Cari</b>.</li>
       <li>Buka pelanggan untuk melihat riwayat servis, total belanja, dan daftar motornya.</li>
-      <li><b>+ Kendaraan</b> untuk menambah motor milik pelanggan yang sama.</li>
+      <li><b>+ Kendaraan</b> untuk menambah motor milik pelanggan yang sama. <b>No. mesin wajib</b> diisi dan tidak boleh sama dengan kendaraan lain.</li>
+      <li>Kendaraan bertanda merah <i>"No. mesin belum diisi"</i> → tekan ikon pensil untuk melengkapi.</li>
       <li>Kasir dapat menambah & mengubah data. Hapus pelanggan: Admin (jika belum punya riwayat) atau Management.</li>
     </ul>
     <p class="tip">Pelanggan baru biasanya tidak perlu ditambah manual — otomatis terdaftar saat membuat work order.</p>`,
@@ -215,7 +304,11 @@ export const GUIDE = [
       <tr><td>Listrik & air, sewa, internet, konsumsi, transportasi, pajak</td><td>Manual di Pengeluaran</td></tr>
       <tr><td>Alat bengkel, bahan habis pakai (majun, cairan pembersih)</td><td>Manual — kategori <i>Peralatan & Perawatan</i></td></tr></table>
     <p>Cara input manual: <b>+ Pengeluaran</b> → isi tanggal, kategori, jumlah, metode, keterangan → Simpan.</p>
-    <p class="tip">Kategori <i>Pembelian Sparepart</i>, <i>Komisi Mekanik</i> & <i>Gaji Karyawan</i> sengaja tidak bisa dipilih saat input manual agar tidak tercatat dua kali. Kasir hanya melihat pengeluaran yang ia catat sendiri; ubah/hapus khusus Admin.</p>`,
+    <ul>
+      <li><b>Kasir</b>: pengeluaran <i>tunai</i> otomatis dihitung keluar dari laci kas (kas harus dibuka). Salah input → tombol <b>Koreksi</b> di barisnya.</li>
+      <li><b>Management/Admin</b>: pilih <b>Sumber uang</b> — "laci kas kasir" bila uang diambil dari laci, atau "Dana Management". Ubah/hapus langsung dengan ikon pensil/tempat sampah.</li>
+    </ul>
+    <p class="tip">Kategori <i>Pembelian Sparepart</i>, <i>Komisi Mekanik</i> & <i>Gaji Karyawan</i> sengaja tidak bisa dipilih saat input manual agar tidak tercatat dua kali. Kasir hanya melihat pengeluaran yang ia catat sendiri; perubahan lewat pengajuan koreksi.</p>`,
   },
   {
     id: 'komisi', title: 'Komisi Mekanik', icon: 'percent', roles: ['admin'],
@@ -235,13 +328,14 @@ export const GUIDE = [
       <tr><td>Gaji pokok bulanan</td><td>✓</td><td>✓</td><td>Penggajian › Bayar gaji</td></tr>
       <tr><td>Bonus / tunjangan / lembur</td><td>✓</td><td>✓</td><td>Diisi saat Bayar gaji</td></tr>
       <tr><td>Potongan / kasbon</td><td>✓</td><td>✓</td><td>Diisi saat Bayar gaji</td></tr>
-      <tr><td>Komisi dari servis</td><td>–</td><td>✓</td><td>Komisi Mekanik › Bayar</td></tr></table>
+      <tr><td>Komisi dari servis</td><td>–</td><td>✓</td><td>Ikut dibayar saat gajian (Penggajian)</td></tr></table>
+    <p><b>Hari gajian</b> diatur di Pengaturan › Profil Bengkel (default tanggal 30; bulan yang lebih pendek otomatis memakai hari terakhir). Mulai 3 hari sebelumnya, Dashboard menampilkan pengingat gajian.</p>
     <h4>Langkah</h4>
     <ol>
       <li><b>Atur gaji pokok</b> sekali saja: menu <b>Penggajian</b> → <i>Atur gaji</i> pada tiap karyawan (atau saat membuat akun kasir / data mekanik).</li>
-      <li>Setiap bulan (atau saat bayar): <b>Penggajian</b> → pilih bulan → <b>Bayar gaji</b> → isi gaji pokok dibayar, bonus, potongan, tanggal & metode → Simpan.</li>
-      <li>Kirim <b>Slip</b> (PDF) atau <b>WA</b> ke karyawan.</li>
-      <li>Mekanik: komisi dibayar terpisah di menu <b>Komisi Mekanik</b>.</li>
+      <li>Pada hari gajian: <b>Penggajian</b> → pilih bulan → <b>Bayar gaji</b> (kasir) atau <b>Bayar gaji + komisi</b> (mekanik). Gaji pokok & komisi sudah terisi otomatis; tambahkan bonus/potongan bila ada → Simpan.</li>
+      <li>Kirim <b>Slip</b> (PDF) atau <b>WA</b> ke karyawan — satu slip berisi gaji pokok, komisi, bonus & potongan.</li>
+      <li>Perlu membayar komisi di luar jadwal (mis. mingguan)? Pakai menu <b>Komisi Mekanik</b> → Bayar. Saat gajian, jumlah itu otomatis dikurangkan.</li>
     </ol>
     <p class="tip">Pembayaran otomatis tercatat di Pengeluaran (Gaji Karyawan) dan langsung terlihat oleh karyawan di halaman <b>Gaji Saya</b> / portal mekanik. Gaji boleh dibayar bertahap (mis. dua kali sebulan) — sisa dihitung otomatis. Angka gaji hanya bisa dilihat Management/Admin dan karyawan yang bersangkutan.</p>`,
   },
@@ -270,7 +364,10 @@ export const GUIDE = [
     html: `
     <ul>
       <li><b>Profil Bengkel</b>: nama, alamat, no. WA, jam buka, catatan nota — tampil di nota, kwitansi & halaman booking.</li>
-      <li><b>Staf & Hak Akses</b> → <b>Buat akun staf</b>: nama, email, kata sandi awal, peran (Kasir / Admin*). Cabut akses dengan ikon tempat sampah. <small>*Admin hanya bisa dibuat Management.</small></li>
+      <li><b>Jam pengingat tutup kas</b>: pada jam ini kasir mendapat pop-up untuk menutup kas (default 17:00).</li>
+      <li><b>Tanggal gajian</b>: hari pembayaran gaji + komisi (default 30) — dipakai pengingat Dashboard & isian otomatis Penggajian.</li>
+      <li><b>Staf & Hak Akses</b> → <b>Buat akun staf</b>: nama, email, kata sandi awal, peran (Kasir / Admin*), gaji pokok (opsional). Cabut akses dengan ikon tempat sampah. <small>*Admin hanya bisa dibuat Management.</small></li>
+      <li><b>Notifikasi</b>: aktifkan agar HP berbunyi untuk booking, permintaan diskon, koreksi, dan tutup kas.</li>
       <li><b>Unduh cadangan (JSON)</b>: simpan salinan seluruh data, disarankan seminggu sekali.</li>
     </ul>`,
   },
@@ -283,12 +380,15 @@ export const GUIDE = [
       <tr><td>Diskon item / nota</td><td>✓ langsung</td><td>✓ langsung</td><td>ajukan, perlu persetujuan</td></tr>
       <tr><td>Jual sparepart tanpa servis</td><td>✓</td><td>✓</td><td>✓</td></tr>
       <tr><td>Batalkan WO yang sudah dikerjakan</td><td>✓</td><td>✓</td><td>–</td></tr>
-      <tr><td>Batalkan pembayaran</td><td>✓</td><td>✓</td><td>–</td></tr>
+      <tr><td>Batalkan pembayaran / ubah data yang sudah tersimpan</td><td>✓</td><td>✓</td><td>ajukan koreksi, perlu persetujuan</td></tr>
+      <tr><td>Buka & tutup kas harian</td><td>✓ (kapan saja)</td><td>✓</td><td>✓ (wajib sebelum terima bayar)</td></tr>
+      <tr><td>Lihat "seharusnya di laci", verifikasi setoran, buka ulang/ubah kas</td><td>✓</td><td>✓</td><td>–</td></tr>
       <tr><td>Hapus WO lunas</td><td>✓</td><td>–</td><td>–</td></tr>
       <tr><td>Tambah/ubah pelanggan</td><td>✓</td><td>✓</td><td>✓</td></tr>
       <tr><td>Hapus pelanggan</td><td>✓</td><td>✓ (tanpa riwayat)</td><td>–</td></tr>
       <tr><td>Ubah sparepart, jasa, mekanik, +Stok</td><td>✓</td><td>✓</td><td>lihat saja</td></tr>
       <tr><td>Harga modal, laba rugi, unduh Excel</td><td>✓</td><td>✓</td><td>–</td></tr>
+      <tr><td>Persetujuan (diskon, koreksi, setoran kas)</td><td>✓</td><td>✓</td><td>–</td></tr>
       <tr><td>Komisi mekanik, penggajian, aktivitas, pengaturan</td><td>✓</td><td>✓</td><td>–</td></tr>
       <tr><td>Melihat gaji sendiri (Gaji Saya)</td><td>–</td><td>✓</td><td>✓</td></tr>
       <tr><td>Buat akun Admin</td><td>✓</td><td>–</td><td>–</td></tr></table>
@@ -346,6 +446,9 @@ export const GUIDE = [
       <tr><td>Tampilan belum berubah setelah update</td><td>Tutup lalu buka lagi aplikasi / tarik layar untuk memuat ulang.</td></tr>
       <tr><td>Notifikasi booking tidak bunyi</td><td>Pengaturan › Notifikasi Booking → Aktifkan → Tes. Pastikan izin notifikasi browser tidak diblokir & HP tidak dalam mode senyap.</td></tr>
       <tr><td>"Akses ditolak"</td><td>Akun belum terdaftar sebagai staf atau aturan database belum diperbarui — hubungi Management.</td></tr>
+      <tr><td>Kasir tidak bisa menerima pembayaran</td><td>Kas belum dibuka, atau kas kemarin belum ditutup. Buka menu <b>Kas Harian</b>.</td></tr>
+      <tr><td>Kas selisih</td><td>Cek <b>Rincian</b> kas: ada pembayaran yang salah metode (tunai/transfer) atau pengeluaran tunai yang belum dicatat? Kasir ajukan koreksi; Management bisa <i>Ubah</i> atau <i>Buka ulang</i> kas.</td></tr>
+      <tr><td>Salah input setelah tersimpan (kasir)</td><td>Tekan <b>Ajukan Koreksi</b> pada data tersebut — lihat bagian Koreksi Salah Input.</td></tr>
       <tr><td>Lupa kata sandi</td><td>Halaman login → <i>Lupa kata sandi?</i> → cek email.</td></tr></table>`,
   },
 ];

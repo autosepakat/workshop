@@ -51,7 +51,7 @@ export function buildReceipt(o, st, kasir) {
     receiptNo: 'KW' + String(o.no || '').replace(/^WO/, ''),
     orderNo: o.no, orderId: o.id || '',
     tanggal: o.paidAt || new Date().toISOString(),
-    customerNama: o.customerNama || '', nopol: o.nopol || '', kendaraan: o.kendaraan || '', km: Number(o.km) || 0,
+    customerNama: o.customerNama || '', nopol: o.nopol || '', kendaraan: o.kendaraan || '', km: Number(o.km) || 0, noMesin: o.noMesin || '',
     mechanicNama: o.mechanicNama || '', keluhan: o.keluhan || '',
     jenis: o.jenis || 'servis', items, subtotal, diskonItem, diskon: Number(o.diskon) || 0, total: Number(o.total) || 0,
     metodeBayar: o.metodeBayar || '', dibayar: Number(o.dibayar) || 0, kembali: Number(o.kembali) || 0,
@@ -151,7 +151,8 @@ export async function receiptPDF(r, url) {
   doc.setDrawColor(225); doc.setLineWidth(0.2); doc.line(M, y, R, y); y += 5;
   const meta = jual ? [['Jenis', 'Penjualan sparepart'], ['Metode bayar', r.metodeBayar || '-'], ['Kasir', r.kasir || '-'], ['Jumlah item', String((r.items || []).length)]] : [
     ['No. Polisi', r.nopol], ['Kendaraan', r.kendaraan || '-'],
-    ['Kilometer', r.km ? num(r.km) + ' km' : '-'], ['Mekanik', r.mechanicNama || '-'],
+    ['No. Mesin', r.noMesin || '-'], ['Kilometer', r.km ? num(r.km) + ' km' : '-'],
+    ['Mekanik', r.mechanicNama || '-'], ['', ''],
     ['Metode bayar', r.metodeBayar || '-'], ['Kasir', r.kasir || '-'],
   ];
   doc.setFontSize(8);

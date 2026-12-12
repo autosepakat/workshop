@@ -181,9 +181,13 @@ export async function salarySlipPDF(d) {
   kv('Nama', d.nama, y); kv('Jabatan', d.peran, y + 5); kv('Periode', d.bulanLabel, y + 10);
   y += 18;
 
-  const pokok = d.payments.reduce((s, p) => s + (p.rincian?.pokok ?? p.jumlah), 0);
-  const bonus = d.payments.reduce((s, p) => s + (p.rincian?.bonus || 0), 0);
-  const pot = d.payments.reduce((s, p) => s + (p.rincian?.potongan || 0), 0);
+  const gajiP = d.payments.filter((p) => p.kategori !== 'Komisi Mekanik');
+  const komP = d.payments.filter((p) => p.kategori === 'Komisi Mekanik');
+  const pokok = gajiP.reduce((s, p) => s + (p.rincian?.pokok ?? p.jumlah), 0);
+  const komisi = komP.reduce((s, p) => s + (Number(p.jumlah) || 0), 0);
+  const rinc = d.payments.filter((p) => p.rincian);
+  const bonus = rinc.reduce((s, p) => s + (p.rincian.bonus || 0), 0);
+  const pot = rinc.reduce((s, p) => s + (p.rincian.potongan || 0), 0);
   const total = d.payments.reduce((s, p) => s + (Number(p.jumlah) || 0), 0);
   const line = (k, v, opt = {}) => {
     if (opt.fill) { doc.setFillColor(...opt.fill); doc.rect(M, y - 4.6, W - 2 * M, 7, 'F'); }
@@ -194,12 +198,13 @@ export async function salarySlipPDF(d) {
   doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...GREY); doc.text('RINCIAN PENGHASILAN', M, y); y += 5;
   line('Gaji pokok (per bulan)', rp(d.gajiPokok), { fill: [245, 244, 241] });
   line('Gaji pokok dibayar', rp(pokok));
+  if (d.komisiInfo || komisi) line(d.komisiInfo ? `Komisi servis (${d.komisiInfo.n} unit)` : 'Komisi servis', rp(komisi));
   line('Bonus / tunjangan / lembur', bonus ? '+ ' + rp(bonus) : rp(0));
   line('Potongan / kasbon', pot ? '- ' + rp(pot) : rp(0), { color: pot ? RED : INK });
   doc.setDrawColor(...INK); doc.setLineWidth(0.4); doc.line(M, y - 3.4, R, y - 3.4); y += 2;
   line('TOTAL DITERIMA', rp(total), { bold: true, big: true });
-  const sisa = Math.max(0, (d.gajiPokok || 0) - pokok);
-  if (sisa) line('Sisa gaji pokok belum dibayar', rp(sisa), { color: GREY });
+  const sisa = Math.max(0, (d.gajiPokok || 0) - pokok) + Math.max(0, (d.komisiInfo?.total || 0) - komisi);
+  if (sisa) line('Sisa belum dibayar', rp(sisa), { color: GREY });
   y += 4;
 
   doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...GREY); doc.text('PEMBAYARAN', M, y); y += 4;

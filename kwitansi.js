@@ -35,7 +35,7 @@ const id = new URLSearchParams(location.search).get('k') || '';
         <dt>Tanggal bayar</dt><dd>${esc(fmtLong(r.tanggal))}</dd>
       </dl>
       <div class="kw-meta">
-        ${r.jenis === 'jual' ? '<div><span>Jenis</span><b>Penjualan sparepart</b></div>' : `<div><span>No. Polisi</span><b>${esc(r.nopol)}</b></div><div><span>Kendaraan</span><b>${esc(r.kendaraan || '-')}</b></div>
+        ${r.jenis === 'jual' ? '<div><span>Jenis</span><b>Penjualan sparepart</b></div>' : `<div><span>No. Polisi</span><b>${esc(r.nopol)}</b></div><div><span>Kendaraan</span><b>${esc(r.kendaraan || '-')}</b></div>${r.noMesin ? `<div><span>No. Mesin</span><b>${esc(r.noMesin)}</b></div>` : ''}
         <div><span>Kilometer</span><b>${r.km ? num(r.km) + ' km' : '-'}</b></div><div><span>Mekanik</span><b>${esc(r.mechanicNama || '-')}</b></div>`}
         <div><span>Metode</span><b>${esc(r.metodeBayar || '-')}</b></div><div><span>Kasir</span><b>${esc(showName(r.kasir) || '-')}</b></div>
       </div>

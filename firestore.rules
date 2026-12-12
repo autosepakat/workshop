@@ -1,6 +1,6 @@
 rules_version = '2';
 // =============================================================
-//  Firestore Security Rules — AutoSepakat Workshop v2.6
+//  Firestore Security Rules — AutoSepakat Workshop v2.7
 //  Copyright © SRISP 2026
 //
 //  Peran (koleksi staff/{uid}.role):
@@ -75,8 +75,10 @@ service cloud.firestore {
       allow create: if isAdmin() || (isStaff()
         && request.resource.data.get('diskon', 0) == 0
         && request.resource.data.get('diskonItem', {}).size() == 0);
+      // Kasir tidak bisa mengubah transaksi yang sudah LUNAS (koreksi lewat persetujuan Management)
       allow update: if isAdmin() || (isStaff()
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['diskon', 'diskonItem']));
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['diskon', 'diskonItem'])
+        && (resource.data.status != 'lunas' || onlyChanged(['receiptId', 'updatedAt'])));
       allow delete: if isAdmin();
     }
 
@@ -111,9 +113,13 @@ service cloud.firestore {
     // ---- Keuangan ----
     match /expenses/{id} {
       // Kasir hanya bisa membaca pengeluaran yang ia catat sendiri
-      allow read: if isAdmin() || (isStaff() && (resource.data.olehUid == request.auth.uid || resource.data.staffUid == request.auth.uid))
+      allow read: if isAdmin() || (isStaff() && (resource.data.olehUid == request.auth.uid || resource.data.staffUid == request.auth.uid
+          || resource.data.dariKas == true))
         || (isMekanik() && resource.data.mechanicId == myMech());
-      allow create: if isStaff() && request.resource.data.olehUid == request.auth.uid;
+      // Gaji & komisi hanya bisa dicatat Admin/Management (lewat Penggajian / Komisi Mekanik)
+      allow create: if isStaff() && request.resource.data.olehUid == request.auth.uid
+        && (isAdmin() || (!(request.resource.data.kategori in ['Gaji Karyawan', 'Komisi Mekanik'])
+            && !('staffUid' in request.resource.data) && !('mechanicId' in request.resource.data)));
       allow update, delete: if isAdmin();
     }
     // ---- Jejak aktivitas: hanya bisa DITAMBAH (atas nama sendiri), dibaca Admin/Management,
@@ -136,6 +142,29 @@ service cloud.firestore {
       allow read: if isAdmin() || (signedIn() && request.auth.uid == id)
         || (isMekanik() && id == 'mek_' + myMech());
       allow write: if isAdmin();
+    }
+
+    // ---- Kas harian (laci kasir) ----
+    match /cashSessions/{id} {
+      allow read: if isStaff();
+      allow create: if isAdmin() || (isStaff() && request.resource.data.status == 'buka'
+        && request.resource.data.openedUid == request.auth.uid);
+      allow update: if isAdmin()
+        || (isStaff() && resource.data.status == 'buka' && request.resource.data.status == 'tutup'
+            && request.resource.data.closedUid == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'closedAt', 'closedUid', 'closedNama', 'fisik', 'pecahan', 'setor', 'sisaLaci',
+               'catatanTutup', 'masukTunai', 'nonTunai', 'nTrx', 'keluarTunai', 'seharusnya', 'selisih', 'updatedAt']))
+        || (isStaff() && resource.data.status == 'tutup' && resource.data.closedUid == request.auth.uid
+            && onlyChanged(['catatanSelisih', 'updatedAt']));
+      allow delete: if isAdmin();
+    }
+
+    // ---- Koreksi salah input: kasir mengajukan, Management memutuskan ----
+    match /corrections/{id} {
+      allow create: if isStaff() && request.resource.data.byUid == request.auth.uid
+        && request.resource.data.status == 'menunggu';
+      allow read: if isAdmin() || (isStaff() && resource.data.byUid == request.auth.uid);
+      allow update, delete: if isAdmin();
     }
 
     match /stockLogs/{id} { allow read, create: if isAdmin(); allow update, delete: if isAdmin(); }

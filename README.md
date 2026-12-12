@@ -1,4 +1,4 @@
-# AutoSepakat Workshop v2.6
+# AutoSepakat Workshop v2.7
 
 Alamat aplikasi: **https://autosepakat.web.id**
 
@@ -221,3 +221,11 @@ Langkah setelah upload: tempel ulang `firestore.rules` › **Publish** (menambah
 - **Penggajian** (Management/Admin): atur gaji pokok tiap karyawan, bayar gaji bulanan dengan bonus/potongan, slip PDF/WA.
 - **Gaji Saya** (Kasir/Admin): lihat gaji pokok, riwayat & slip.
 - Mekanik: gaji pokok & pembayaran gaji tampil di portal mekanik; komisi tetap lewat menu Komisi Mekanik.
+- v2.6.1: hari gajian (Pengaturan) — gaji pokok + komisi mekanik dibayar sekaligus dengan satu slip; pengingat gajian di Dashboard.
+
+## Pembaruan v2.7 — Kas Harian & Koreksi
+Wajib: tempel ulang `firestore.rules` › **Publish** (koleksi baru `cashSessions` & `corrections`, kasir tidak bisa mengubah transaksi lunas).
+- **Kas Harian**: kasir buka kas (modal awal) → tutup kas (hitung pecahan) → setor. Management verifikasi di **Persetujuan**.
+- **Koreksi salah input**: kasir ajukan dari transaksi lunas / pengeluaran / riwayat kas; Management setujui → diterapkan otomatis.
+- Pengaturan: jam pengingat tutup kas.
+- v2.7.1: no. mesin wajib & anti-duplikasi kendaraan (tidak perlu ubah aturan database).

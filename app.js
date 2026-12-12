@@ -10,11 +10,11 @@ import { setupTheme } from './theme.js';
 import { loadLibs, buildReceipt, receiptPDF, receiptUrl, receiptFileName, genToken } from './receipt.js';
 import { VERSION, CHANGELOG } from './version.js';
 import { buildXlsx } from './xlsx.js';
-import { mechanicReportPDF } from './pdfreport.js';
+import { mechanicReportPDF, salarySlipPDF } from './pdfreport.js';
 import { GUIDE } from './guide.js';
 import {
   esc, rp, num, sum, pad, dayKey, today, addDays, fmtDate, fmtDT, toLocalInput, timeAgo,
-  normPlate, fmtPlate, plateCanon, normHp, waLink, toCSV, download, icon,
+  normPlate, fmtPlate, plateCanon, normHp, cleanMsg, waLink, toCSV, download, icon,
 } from './util.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -67,6 +67,8 @@ const NAV = [
   ['laporan', 'Laporan', 'chart'],
   ['pengeluaran', 'Pengeluaran', 'wallet'],
   ['komisi', 'Komisi Mekanik', 'percent', 'admin'],
+  ['penggajian', 'Penggajian', 'wallet', 'admin'],
+  ['gaji', 'Gaji Saya', 'cash', 'karyawan'],
   ['aktivitas', 'Aktivitas', 'history', 'admin'],
   ['pengaturan', 'Pengaturan', 'sliders'],
   ['panduan', 'Panduan', 'help'],
@@ -84,7 +86,7 @@ const NAV_MEK = [
    ========================================================= */
 function toast(msg, type = 'ok') {
   const t = $('#toast');
-  t.textContent = msg;
+  t.textContent = type === 'err' ? cleanMsg(msg) : msg;
   t.className = 'toast show ' + type;
   clearTimeout(t._h);
   t._h = setTimeout(() => (t.className = 'toast'), 2800);
@@ -214,24 +216,36 @@ function watchMechMonths(mid, field, months, cb, onErr) {
 // Rapikan data lama sekali saja (otomatis saat Admin/Management login; kasir sekali per perangkat)
 async function autoMigrate() {
   if (isMekanik()) return;
-  const VER = 2;
+  const VER = 3;
   try {
     const m = await db.get('settings', 'migrasi');
-    if ((m?.versi || 0) >= VER) return;
+    const cur = m?.versi || 0;
+    if (cur >= VER) return;
     if (!isAdmin() && localStorage.getItem('as_mig') === String(VER)) return;
     let n = 0;
-    for (const o of await db.list('orders')) {
-      const k = orderKeys(o), patch = {};
-      if (o.aktif !== k.aktif) patch.aktif = k.aktif;
-      if ((o.bulanMasuk || '') !== k.bulanMasuk) patch.bulanMasuk = k.bulanMasuk;
-      if ((o.bulanBayar || '') !== k.bulanBayar) patch.bulanBayar = k.bulanBayar;
-      if (!o.nopolKey && o.nopol) patch.nopolKey = normPlate(o.nopol);
-      if (Object.keys(patch).length) { await db.update('orders', o.id, patch); n++; }
+    if (cur < 2 && localStorage.getItem('as_mig') !== '2') {
+      for (const o of await db.list('orders')) {
+        const k = orderKeys(o), patch = {};
+        if (o.aktif !== k.aktif) patch.aktif = k.aktif;
+        if ((o.bulanMasuk || '') !== k.bulanMasuk) patch.bulanMasuk = k.bulanMasuk;
+        if ((o.bulanBayar || '') !== k.bulanBayar) patch.bulanBayar = k.bulanBayar;
+        if (!o.nopolKey && o.nopol) patch.nopolKey = normPlate(o.nopol);
+        if (Object.keys(patch).length) { await db.update('orders', o.id, patch); n++; }
+      }
+      for (const v of await db.list('vehicles')) if (!v.nopolKey && v.nopol) { await db.update('vehicles', v.id, { nopolKey: normPlate(v.nopol) }); n++; }
+      for (const c of await db.list('customers')) if (c.namaKey === undefined || c.hpKey === undefined) { await db.update('customers', c.id, custKeys(c)); n++; }
     }
-    for (const v of await db.list('vehicles')) if (!v.nopolKey && v.nopol) { await db.update('vehicles', v.id, { nopolKey: normPlate(v.nopol) }); n++; }
-    for (const c of await db.list('customers')) if (c.namaKey === undefined || c.hpKey === undefined) { await db.update('customers', c.id, custKeys(c)); n++; }
-    if (isAdmin()) await db.set('settings', 'migrasi', { versi: VER, at: nowISO(), oleh: S.staff?.nama || '', jumlah: n });
-    try { localStorage.setItem('as_mig', String(VER)); } catch {}
+    if (isAdmin()) {
+      // gaji pokok mekanik → payroll (tidak terbaca kasir)
+      for (const mk of await db.list('mechanics')) {
+        if (mk.gajiPokok === undefined) continue;
+        const ex = await db.get('payroll', payKeyMek(mk.id)).catch(() => null);
+        if (!ex) await db.set('payroll', payKeyMek(mk.id), { gajiPokok: Number(mk.gajiPokok) || 0, nama: mk.nama, peran: 'Mekanik' });
+        await db.unset('mechanics', mk.id, ['gajiPokok']); n++;
+      }
+      await db.set('settings', 'migrasi', { versi: VER, at: nowISO(), oleh: S.staff?.nama || '', jumlah: n });
+    }
+    try { localStorage.setItem('as_mig', String(isAdmin() ? VER : 2)); } catch {}
     if (n) audit('Perapian data otomatis', `${n} data`);
   } catch (e) { console.warn('migrasi', e); }
 }
@@ -241,9 +255,9 @@ const rangeISO = (from, to) => [new Date(from + 'T00:00:00').toISOString(), new 
 function errHTML(e) {
   const m = String(e?.message || e || 'Terjadi kesalahan');
   const url = (m.match(/https:\/\/console\.firebase\.google\.com\S+/) || [])[0];
-  if (!url) return `<div class="hint err m">${esc(m)}</div>`;
+  if (!url) return `<div class="hint err m">${esc(cleanMsg(m))}</div>`;
   return `<div class="hint err m idx-hint"><b>Database perlu index tambahan untuk tampilan ini (sekali saja).</b><br>
-    ${isAdmin() ? 'Tombol di bawah membuka Firebase Console — pastikan Anda login dengan akun Google pemilik project.' : 'Minta <b>Management</b> membuat index ini di Firebase Console (lihat menu Panduan › Masalah umum).'}
+    ${isAdmin() ? 'Tombol di bawah membuka konsol database — pastikan Anda login dengan akun Google pemilik sistem.' : 'Minta <b>Management</b> membuat index ini di Firebase Console (lihat menu Panduan › Masalah umum).'}
     <br><a class="btn sm primary" href="${esc(url)}" target="_blank" rel="noopener">Buat index sekarang</a><br><small>Setelah index aktif (±2–5 menit), muat ulang halaman.</small></div>`;
 }
 // Jejak aktivitas: dicatat diam-diam, tidak bisa diubah/dihapus siapa pun
@@ -293,7 +307,7 @@ function showLogin({ notStaff } = {}) {
   $$('.login-fields', f).forEach((el) => (el.hidden = !!notStaff));
   if (notStaff) {
     msg.innerHTML = `<div class="hint warn"><b>Akun belum terdaftar sebagai staf.</b><br>
-      Minta admin menambahkan UID berikut di menu Pengaturan › Staf (atau di Firestore koleksi <code>staff</code>):
+      Minta Management menambahkan akun ini di menu Pengaturan › Staf, dengan kode berikut:
       <div class="copy-row"><input readonly value="${esc(notStaff.uid)}"><button type="button" class="btn sm" id="cpUid">Salin</button></div>
       <button type="button" class="btn block" id="outBtn">${icon('logout')} Keluar</button></div>`;
     $('#cpUid').onclick = () => { navigator.clipboard?.writeText(notStaff.uid); toast('UID disalin'); };
@@ -319,7 +333,7 @@ function loginError(err) {
   const code = err.code || '';
   return /invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login/.test(code) ? 'Email atau kata sandi salah.'
     : /too-many-requests/.test(code) ? 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.'
-    : /network/.test(code) ? 'Tidak ada koneksi internet.' : (err.message || 'Gagal masuk');
+    : /network/.test(code) ? 'Tidak ada koneksi internet.' : cleanMsg(err.message || 'Gagal masuk');
 }
 $('#adminBtn').addEventListener('click', () => {
   const masked = SUPER.replace(/^(.{4}).*(@.*)$/, '$1••••••$2');
@@ -349,7 +363,7 @@ $('#forgotBtn').addEventListener('click', async () => {
 function showApp() {
   $('#login').classList.add('hidden');
   $('#app').classList.remove('hidden');
-  const nav = isMekanik() ? NAV_MEK : NAV.filter((n) => n[3] !== 'admin' || isAdmin()).map((n) => (n[0] === 'pengaturan' && !isAdmin() ? ['pengaturan', 'Akun Saya', 'user'] : n));
+  const nav = isMekanik() ? NAV_MEK : NAV.filter((n) => (n[3] !== 'admin' || isAdmin()) && (n[3] !== 'karyawan' || !isSuper())).map((n) => (n[0] === 'pengaturan' && !isAdmin() ? ['pengaturan', 'Akun Saya', 'user'] : n));
   $('#nav').innerHTML = nav.map(([r, l, ic]) => `<a href="#${r}" data-r="${r}">${icon(ic)}<span>${l}</span><b class="badge" hidden></b></a>`).join('');
   const nm = S.staff?.nama || S.user.email;
   $('#userBox').innerHTML = `<div class="avatar">${esc(nm.charAt(0).toUpperCase())}</div>
@@ -461,7 +475,7 @@ $('#scrim').onclick = closeDrawer;
 async function start() {
   try { await db.init(); }
   catch (e) {
-    $('#boot').innerHTML = `<div class="hint err">Gagal memuat Firebase: ${esc(e.message)}<br>Periksa koneksi internet & isi js/firebase-config.js.</div>`;
+    $('#boot').innerHTML = `<div class="hint err">Gagal terhubung ke server.<br>Periksa koneksi internet lalu muat ulang halaman.</div>`;
     return;
   }
   db.onAuth(async (user) => {
@@ -504,6 +518,8 @@ const routes = {
   komisi: pageKomisi,
   aktivitas: pageAudit,
   jual: pageSaleNew,
+  penggajian: pagePayroll,
+  gaji: pageMyPay,
   persetujuan: pageApprovals,
   panduan: pageGuide,
   pengaturan: pageSettings,
@@ -513,7 +529,7 @@ const navOf = { order: 'servis', 'servis-baru': 'servis' };
 const routesMek = { saya: pageMekHome, pekerjaan: pageMekJobs, penghasilan: pageMekPay, akun: pageMekAccount, panduan: pageGuide };
 // Tombol "?" di pojok atas → bagian panduan yang sesuai halaman
 const HELP_OF = { dashboard: 'dashboard', servis: 'servis', 'servis-baru': 'servis', order: 'servis', booking: 'booking', pelanggan: 'pelanggan',
-  sparepart: 'sparepart', jasa: 'jasa', jual: 'jual', persetujuan: 'diskon', mekanik: 'mekanik-admin', laporan: 'laporan', pengeluaran: 'pengeluaran', komisi: 'komisi', aktivitas: 'aktivitas',
+  sparepart: 'sparepart', jasa: 'jasa', jual: 'jual', persetujuan: 'diskon', penggajian: 'gaji-admin', gaji: 'gaji-saya', mekanik: 'mekanik-admin', laporan: 'laporan', pengeluaran: 'pengeluaran', komisi: 'komisi', aktivitas: 'aktivitas',
   saya: 'mek-beranda', pekerjaan: 'mek-pekerjaan', penghasilan: 'mek-gaji', akun: 'akun' };
 async function router() {
   S.unsub?.(); S.unsub = null;
@@ -531,7 +547,7 @@ async function router() {
   try { await fn(param ? decodeURIComponent(param) : undefined); }
   catch (e) {
     console.error(e);
-    view.innerHTML = /permission/i.test(e.message) ? `<div class="hint err">Akses ditolak: ${esc(e.message)}<br>Periksa Firestore Rules (versi terbaru sudah di-Publish?).</div>` : errHTML(e);
+    view.innerHTML = /permission/i.test(e.message) ? `<div class="hint err">Akses ditolak untuk halaman ini. Hubungi Management bila ini keliru.</div>` : errHTML(e);
   }
   window.scrollTo(0, 0);
 }
@@ -1813,6 +1829,18 @@ function pageJasa() {
 function pageMechanics() {
   return crudPage({
     col: 'mechanics', title: 'Mekanik', newLabel: 'Mekanik',
+    load: async () => {
+      const [rows, pay] = await Promise.all([db.list('mechanics'), loadPayroll()]);
+      rows.forEach((m) => { if (isAdmin()) m.gajiPokok = pay[payKeyMek(m.id)] ?? Number(m.gajiPokok) ?? 0; else delete m.gajiPokok; });
+      return rows;
+    },
+    save: async (d, row) => {
+      const { gajiPokok, ...rest } = d;
+      let id = row?.id;
+      if (row) await db.update('mechanics', id, rest); else id = await db.add('mechanics', rest);
+      await db.set('payroll', payKeyMek(id), { gajiPokok: Number(gajiPokok) || 0, nama: d.nama, peran: 'Mekanik' });
+      return id;
+    },
     searchKeys: ['nama', 'spesialis', 'hp'],
     fields: [
       { name: 'nama', label: 'Nama', required: true, full: true },
@@ -1933,7 +1961,7 @@ const EXP_CATS = ['Gaji Karyawan', 'Komisi Mekanik', 'Pembelian Sparepart', 'Lis
 // komisi sudah dihitung otomatis dari transaksi.
 const NON_OPS = ['Pembelian Sparepart', 'Komisi Mekanik'];
 // Kategori yang dicatat OTOMATIS oleh aplikasi — tidak bisa dipilih saat input manual (cegah dobel catat)
-const AUTO_CATS = NON_OPS;
+const AUTO_CATS = [...NON_OPS, 'Gaji Karyawan'];
 const EXP_FIELDS = [
   { name: 'tanggal', label: 'Tanggal', type: 'date', required: true },
   { name: 'kategori', label: 'Kategori', type: 'select', options: EXP_CATS },
@@ -1957,11 +1985,12 @@ async function pageExpenses() {
   const fieldsFor = (row) => {
     const cats = row && AUTO_CATS.includes(row.kategori) ? EXP_CATS : EXP_CATS.filter((c) => !AUTO_CATS.includes(c));
     return EXP_FIELDS.map((f) => (f.name === 'kategori' ? { ...f, options: cats } : f))
-      .concat(isAdmin() ? [{ name: 'mechanicId', label: 'Untuk mekanik (gaji, opsional)', type: 'select', full: true, options: [['', '— Bukan pembayaran mekanik —'], ...mechanics.map((m) => [m.id, m.nama])] }] : []);
+;
   };
   const autoNote = `<div class="hint auto-note">${icon('alert')}<div><b>Tidak perlu diinput di sini:</b><br>
     • <b>Belanja sparepart</b> → otomatis tercatat saat ${isAdmin() ? '<a href="#sparepart">Sparepart › +Stok</a>' : 'Admin menambah stok (serahkan nota toko ke Admin)'}.<br>
-    • <b>Komisi mekanik</b> → otomatis tercatat saat ${isAdmin() ? '<a href="#komisi">Komisi Mekanik › Bayar</a>' : 'Admin membayar komisi'}.</div></div>`;
+    • <b>Komisi mekanik</b> → otomatis tercatat saat ${isAdmin() ? '<a href="#komisi">Komisi Mekanik › Bayar</a>' : 'Admin membayar komisi'}.<br>
+    • <b>Gaji karyawan</b> → otomatis tercatat saat ${isAdmin() ? '<a href="#penggajian">Penggajian › Bayar gaji</a>' : 'Management membayar gaji'}.</div></div>`;
   view.innerHTML = periodPicker('today') + `
     <div class="toolbar"><div class="search">${icon('search')}<input id="q" type="search" placeholder="Cari keterangan…"></div>
       <select id="fCat" class="inline-select"><option value="">Semua kategori</option>${EXP_CATS.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
@@ -2022,7 +2051,8 @@ async function pageExpenses() {
 async function pageKomisi() {
   if (!isAdmin()) { setTitle('Komisi Mekanik'); view.innerHTML = empty('Halaman ini khusus admin.'); return; }
   setTitle('Komisi Mekanik', `<a class="btn" href="#mekanik">${icon('user')}<span>Atur persentase</span></a>`);
-  const [mechanics, expenses] = await Promise.all([db.list('mechanics'), db.find('expenses', [['kategori', '==', 'Komisi Mekanik']])]);
+  const [mechanics, expenses, pay] = await Promise.all([db.list('mechanics'), db.find('expenses', [['kategori', 'in', ['Komisi Mekanik', 'Gaji Karyawan']]]), loadPayroll()]);
+  mechanics.forEach((m) => { if (pay[payKeyMek(m.id)] !== undefined) m.gajiPokok = pay[payKeyMek(m.id)]; });
   const mechMap = Object.fromEntries(mechanics.map((m) => [m.id, m]));
   view.innerHTML = periodPicker('month') + '<div id="kom"></div>';
   let data = [], orders = [], loadedKey = '';
@@ -2161,7 +2191,10 @@ async function downloadMechPDF(mech, from, to, orders, expenses, btn) {
 async function myMechanic() {
   const mid = S.staff?.mechanicId;
   if (!mid) throw new Error('Akun mekanik belum terhubung ke data mekanik. Hubungi management.');
-  return (await db.get('mechanics', mid)) || { id: mid, nama: S.staff.nama };
+  const [mech, pay] = await Promise.all([db.get('mechanics', mid), db.get('payroll', payKeyMek(mid)).catch(() => null)]);
+  const m = mech || { id: mid, nama: S.staff.nama };
+  if (pay) m.gajiPokok = Number(pay.gajiPokok) || 0;
+  return m;
 }
 
 function mekOrderModal(o, mech) {
@@ -2413,6 +2446,176 @@ async function pageGuide(sec) {
 }
 
 /* =========================================================
+   PENGGAJIAN (gaji pokok semua karyawan)
+   Pola: gaji pokok bulanan (semua karyawan) + komisi (khusus mekanik, menu Komisi)
+         + bonus/tunjangan − potongan/kasbon saat membayar.
+   Data gaji pokok disimpan di koleksi payroll (rahasia):
+     payroll/{uid}           → kasir/admin
+     payroll/mek_{mechanicId} → mekanik
+   ========================================================= */
+const payKeyMek = (mid) => 'mek_' + mid;
+const monthName = (m) => (m ? new Date(m + '-01T00:00:00').toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }) : '-');
+const isSalary = (e) => e.kategori === 'Gaji Karyawan';
+const salaryMonth = (e) => e.periodeBulan || String(e.tanggal || '').slice(0, 7);
+
+async function loadPayroll() {
+  if (!isAdmin()) return {};
+  const list = await db.list('payroll').catch(() => []);
+  return Object.fromEntries(list.map((p) => [p.id, Number(p.gajiPokok) || 0]));
+}
+
+// Daftar karyawan yang digaji: kasir & admin (bukan Management) + mekanik
+async function employees() {
+  const [staff, mechanics, pay] = await Promise.all([db.list('staff'), db.list('mechanics'), loadPayroll()]);
+  const people = [
+    ...staff.filter((s) => ['staf', 'admin'].includes(s.role)).map((s) => ({ key: s.id, nama: showName(s.nama), peran: roleLabel(s.role), staffUid: s.id, hp: s.hp || '', email: s.email || '' })),
+    ...mechanics.map((m) => ({ key: payKeyMek(m.id), nama: m.nama, peran: 'Mekanik', mechanicId: m.id, hp: m.hp || '', aktif: m.aktif !== false, fallback: Number(m.gajiPokok) || 0 })),
+  ];
+  people.forEach((p) => { p.gajiPokok = pay[p.key] ?? p.fallback ?? 0; });
+  return people;
+}
+
+async function downloadSlip(person, month, payments, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const blob = await salarySlipPDF({ bengkel: S.settings, nama: person.nama, peran: person.peran, bulan: month, bulanLabel: monthName(month), gajiPokok: person.gajiPokok, payments });
+    download(`Slip-Gaji-${person.nama.replace(/\s+/g, '-')}-${month}.pdf`, blob, 'application/pdf', false);
+  } catch (e) { toast(e.message, 'err'); } finally { if (btn) btn.disabled = false; }
+}
+
+async function pagePayroll() {
+  if (!isAdmin()) { setTitle('Penggajian'); view.innerHTML = empty('Halaman ini khusus Management/Admin.'); return; }
+  setTitle('Penggajian');
+  const nowM = today().slice(0, 7);
+  view.innerHTML = `<div class="toolbar wrap"><label class="field inline"><span>Bulan</span><input type="month" id="mon" value="${nowM}" max="${nowM}"></label>
+    <span class="muted small">Gaji pokok semua karyawan. Komisi mekanik dibayar terpisah di <a href="#komisi">Komisi Mekanik</a>.</span></div><div id="pr"><div class="loading"><div class="spinner"></div></div></div>`;
+  let people = [], pays = [];
+  const load = async () => {
+    [people, pays] = await Promise.all([employees(), db.find('expenses', [['kategori', '==', 'Gaji Karyawan']])]);
+  };
+  const paidOf = (p, m) => pays.filter((e) => salaryMonth(e) === m && (e.penerima === p.key || (p.staffUid && e.staffUid === p.staffUid) || (p.mechanicId && e.mechanicId === p.mechanicId && isSalary(e))));
+  const draw = () => {
+    const m = $('#mon').value || nowM;
+    const rows = people.filter((p) => p.aktif !== false || paidOf(p, m).length).map((p) => {
+      const ps = paidOf(p, m);
+      const dibayar = sum(ps, (e) => e.jumlah);
+      const pokokDibayar = sum(ps, (e) => e.rincian?.pokok ?? e.jumlah);
+      return { p, ps, dibayar, sisa: Math.max(0, p.gajiPokok - pokokDibayar) };
+    });
+    const T = sum(rows, (r) => r.p.gajiPokok), P = sum(rows, (r) => r.dibayar), Sisa = sum(rows, (r) => r.sisa);
+    $('#pr').innerHTML = `
+      <div class="kpis">
+        ${kpi('Total gaji pokok', rp(T), 'wallet', monthName(m), true)}
+        ${kpi('Sudah dibayar', rp(P), 'check', 'termasuk bonus − potongan')}
+        ${kpi('Belum dibayar', rp(Sisa), 'clock')}
+        ${kpi('Karyawan', num(rows.length), 'users')}
+      </div>
+      <div class="kom-grid">${rows.map((r, i) => `
+        <article class="card kom">
+          <div class="kom-head"><div class="avatar">${esc(r.p.nama.charAt(0))}</div><div><b>${esc(r.p.nama)}</b><small>${esc(r.p.peran)}</small></div>
+            ${r.p.gajiPokok ? (r.sisa > 0 ? '<span class="chip s-kerja">Belum lunas</span>' : '<span class="chip s-selesai">Lunas</span>') : '<span class="chip s-lunas">Belum diatur</span>'}</div>
+          <div class="kom-big">${rp(r.p.gajiPokok)}<small class="muted"> /bulan</small></div>
+          <div class="pl">
+            <div class="pl-row"><span>Dibayar ${esc(monthName(m))}</span><span>${rp(r.dibayar)}</span></div>
+            <div class="pl-row sub"><span>Sisa gaji pokok</span><span>${rp(r.sisa)}</span></div>
+          </div>
+          <div class="btn-row wrap">
+            <button class="btn sm primary" data-k="pay" data-i="${i}" ${r.p.gajiPokok ? '' : 'disabled'}>${icon('cash')}Bayar gaji</button>
+            <button class="btn sm" data-k="set" data-i="${i}">${icon('edit')}Atur gaji</button>
+            <button class="btn sm" data-k="pdf" data-i="${i}" ${r.ps.length ? '' : 'disabled'}>${icon('download')}Slip</button>
+            ${r.p.hp && r.ps.length ? `<button class="btn sm wa" data-k="wa" data-i="${i}">${icon('chat')}WA</button>` : ''}
+          </div>
+        </article>`).join('') || empty('Belum ada karyawan. Tambahkan kasir di Pengaturan › Staf, mekanik di menu Mekanik.')}</div>
+      <p class="muted small">Pembayaran gaji otomatis tercatat di Pengeluaran (kategori Gaji Karyawan) dan muncul di halaman <b>Gaji Saya</b> / portal mekanik masing-masing karyawan.</p>`;
+    $('#pr').onclick = (e) => {
+      const b = e.target.closest('[data-k]'); if (!b) return;
+      const r = rows[+b.dataset.i];
+      if (b.dataset.k === 'set') return modal({
+        title: 'Atur Gaji Pokok — ' + r.p.nama, submit: 'Simpan',
+        body: fieldsHTML([{ name: 'gajiPokok', label: 'Gaji pokok per bulan (Rp)', type: 'number', step: 50000, required: true, full: true }], { gajiPokok: r.p.gajiPokok }) + '<p class="muted small">Hanya Management/Admin dan karyawan yang bersangkutan yang bisa melihat angka ini.</p>',
+        onSubmit: async (d) => {
+          await db.set('payroll', r.p.key, { gajiPokok: d.gajiPokok, nama: r.p.nama, peran: r.p.peran });
+          audit('Atur gaji pokok', r.p.nama, `${rp(r.p.gajiPokok)} → ${rp(d.gajiPokok)}`);
+          r.p.gajiPokok = d.gajiPokok; draw(); toast('Gaji pokok disimpan');
+        },
+      });
+      if (b.dataset.k === 'pay') return modal({
+        title: 'Bayar Gaji — ' + r.p.nama, submit: 'Simpan pembayaran',
+        body: `<div class="pay-total"><span>Sisa gaji pokok ${esc(monthName(m))}</span><strong>${rp(r.sisa)}</strong></div>` + fieldsHTML([
+          { name: 'pokok', label: 'Gaji pokok dibayar (Rp)', type: 'number', step: 1000 },
+          { name: 'bonus', label: 'Bonus / tunjangan / lembur (Rp)', type: 'number', step: 1000 },
+          { name: 'potongan', label: 'Potongan / kasbon (Rp)', type: 'number', step: 1000 },
+          { name: 'tanggal', label: 'Tanggal bayar', type: 'date', required: true },
+          { name: 'metode', label: 'Metode', type: 'select', options: ['Tunai', 'Transfer'] },
+          { name: 'keterangan', label: 'Catatan', full: true, placeholder: 'mis. bonus target, potong kasbon' },
+        ], { pokok: r.sisa, bonus: 0, potongan: 0, tanggal: today() }) + '<div class="pay-change"><span>Total diterima</span><strong id="tPay">Rp 0</strong></div>',
+        onOpen(form) {
+          const upd = () => ($('#tPay', form).textContent = rp(Math.max(0, (Number(form.pokok.value) || 0) + (Number(form.bonus.value) || 0) - (Number(form.potongan.value) || 0))));
+          ['pokok', 'bonus', 'potongan'].forEach((k) => (form[k].oninput = upd)); upd();
+        },
+        onSubmit: async (d) => {
+          const jumlah = Math.max(0, (d.pokok || 0) + (d.bonus || 0) - (d.potongan || 0));
+          if (!jumlah) { toast('Jumlah dibayar masih 0', 'err'); return false; }
+          const exp = {
+            kategori: 'Gaji Karyawan', tanggal: d.tanggal, jumlah, metode: d.metode, periodeBulan: m,
+            keterangan: `Gaji ${r.p.nama} ${monthName(m)}${d.keterangan ? ' — ' + d.keterangan : ''}`,
+            rincian: { pokok: d.pokok || 0, bonus: d.bonus || 0, potongan: d.potongan || 0 },
+            penerima: r.p.key, penerimaNama: r.p.nama, ...(r.p.staffUid ? { staffUid: r.p.staffUid } : { mechanicId: r.p.mechanicId, mechanicNama: r.p.nama }),
+            oleh: S.staff?.nama || '', olehUid: S.user.uid,
+          };
+          const id = await db.add('expenses', exp);
+          pays.push({ id, ...exp });
+          audit('Bayar gaji', r.p.nama, `${rp(jumlah)} · ${monthName(m)} (pokok ${rp(d.pokok)}, bonus ${rp(d.bonus)}, potongan ${rp(d.potongan)})`);
+          draw(); toast(`Gaji ${r.p.nama} ${rp(jumlah)} tercatat`);
+        },
+      });
+      if (b.dataset.k === 'pdf') return downloadSlip(r.p, m, r.ps, b);
+      if (b.dataset.k === 'wa') {
+        const lines = r.ps.map((e) => `• ${fmtDate(e.tanggal)} (${e.metode || '-'}): ${rp(e.jumlah)}${e.rincian ? ` [pokok ${rp(e.rincian.pokok)}${e.rincian.bonus ? ', bonus ' + rp(e.rincian.bonus) : ''}${e.rincian.potongan ? ', potongan ' + rp(e.rincian.potongan) : ''}]` : ''}`).join('\n');
+        window.open(waLink(r.p.hp, `*SLIP GAJI ${monthName(m).toUpperCase()}*\n${S.settings.nama}\n\nNama: ${r.p.nama}\nJabatan: ${r.p.peran}\nGaji pokok: ${rp(r.p.gajiPokok)}\n\nPembayaran:\n${lines}\n\n*Total diterima: ${rp(r.dibayar)}*\nSisa gaji pokok: ${rp(r.sisa)}\n\nTerima kasih atas kerja kerasnya!`), '_blank', 'noopener');
+      }
+    };
+  };
+  $('#mon').onchange = draw;
+  try { await load(); draw(); } catch (e) { $('#pr').innerHTML = errHTML(e); }
+}
+
+/* ---------- Gaji Saya (kasir & admin) ---------- */
+async function pageMyPay() {
+  setTitle('Gaji Saya');
+  const [payDoc, paysRaw] = await Promise.all([db.get('payroll', S.user.uid).catch(() => null), db.find('expenses', [['staffUid', '==', S.user.uid]])]);
+  const gp = Number(payDoc?.gajiPokok) || 0;
+  const pays = paysRaw.filter(isSalary).sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
+  const nowM = today().slice(0, 7);
+  const thisM = pays.filter((e) => salaryMonth(e) === nowM);
+  const pokokM = sum(thisM, (e) => e.rincian?.pokok ?? e.jumlah);
+  const months = [...new Set(pays.map(salaryMonth))].sort().reverse();
+  const me = { nama: S.staff?.nama || '', peran: roleLabel(S.staff?.role), gajiPokok: gp };
+  view.innerHTML = `
+    <div class="kpis">
+      ${kpi('Gaji pokok', rp(gp), 'wallet', 'per bulan', true)}
+      ${kpi('Diterima bulan ini', rp(sum(thisM, (e) => e.jumlah)), 'check', monthName(nowM))}
+      ${kpi('Sisa bulan ini', rp(Math.max(0, gp - pokokM)), 'clock')}
+      ${kpi('Total diterima', rp(sum(pays, (e) => e.jumlah)), 'cash', `${pays.length} pembayaran`)}
+    </div>
+    ${!gp ? '<div class="hint">Gaji pokok Anda belum diatur. Hubungi Management.</div>' : ''}
+    <section class="card flush"><div class="card-head pad"><h2>Riwayat Gaji</h2></div>
+      ${months.length ? months.map((m) => {
+        const ps = pays.filter((e) => salaryMonth(e) === m);
+        return `<div class="pay-month"><div class="pm-head"><b>${esc(monthName(m))}</b><span>${rp(sum(ps, (e) => e.jumlah))}</span><button class="btn sm" data-slip="${m}">${icon('download')}Slip PDF</button></div>
+          ${table([
+            { label: 'Tanggal', render: (e) => fmtDate(e.tanggal) },
+            { label: 'Rincian', render: (e) => `<span class="small">${e.rincian ? `Pokok ${rp(e.rincian.pokok)}${e.rincian.bonus ? ` · Bonus ${rp(e.rincian.bonus)}` : ''}${e.rincian.potongan ? ` · Potongan ${rp(e.rincian.potongan)}` : ''}` : esc(e.keterangan || '-')}</span>` },
+            { label: 'Metode', render: (e) => esc(e.metode || '-') },
+            { label: 'Diterima', cls: 'r', render: (e) => `<b>${rp(e.jumlah)}</b>` },
+          ], ps)}</div>`;
+      }).join('') : empty('Belum ada pembayaran gaji.')}
+    </section>
+    <p class="muted small">Data ini hanya bisa dilihat oleh Anda dan Management.</p>`;
+  $$('[data-slip]').forEach((b) => (b.onclick = () => downloadSlip(me, b.dataset.slip, pays.filter((e) => salaryMonth(e) === b.dataset.slip), b)));
+}
+
+/* =========================================================
    LAPORAN
    ========================================================= */
 async function pageReport() {
@@ -2636,7 +2839,7 @@ async function pageSettings() {
         <div class="btn-row wrap"><button class="btn sm primary" id="nOn">${icon('bell')}Aktifkan di perangkat ini</button><button class="btn sm" id="nTest">Tes bunyi & notifikasi</button></div>
         <ul class="notif-list">
           <li>Aplikasi terbuka / di latar belakang: <b>bunyi + notifikasi langsung</b> saat booking masuk.</li>
-          <li>Aplikasi ditutup: ${VAPID_KEY ? '<b>aktif</b> lewat notifikasi push.' : '<b>belum aktif</b> — perlu pengaturan push oleh Management (lihat README, bagian Notifikasi).'}</li>
+          <li>Aplikasi ditutup: ${VAPID_KEY ? '<b>aktif</b> lewat notifikasi push.' : '<b>belum aktif</b> — perlu pengaturan tambahan oleh pengelola sistem.'}</li>
           <li>iPhone/iPad: install aplikasi ke Layar Utama dulu (iOS 16.4+), lalu aktifkan dari aplikasi yang terpasang.</li>
         </ul></section>
       <section class="card"><h2>Booking Online</h2>
@@ -2651,7 +2854,7 @@ async function pageSettings() {
         <p class="muted small">Unduh seluruh data bengkel dalam format JSON sebagai cadangan. (Membaca semua data — cukup seminggu sekali.)</p>
         <div class="btn-row wrap"><button class="btn" id="backup">${icon('download')}Unduh cadangan (JSON)</button>
         ${db.demo ? `<button class="btn ghost danger" id="resetDemo">${icon('undo')}Reset data demo</button>` : ''}</div></section>` : ''}
-      <section class="card about"><img src="logo-dark.png" alt=""><p class="muted small">AutoSepakat Workshop v2.0<br>${db.demo ? 'Mode demo (localStorage)' : 'Terhubung ke Firebase'}<br>Copyright © SRISP 2026</p></section>
+      <section class="card about"><img src="logo-dark.png" alt=""><p class="muted small">AutoSepakat Workshop v${VERSION}<br>${db.demo ? 'Mode demo' : 'Data tersinkron online'}<br>Copyright © SRISP 2026</p></section>
     </div>
   </div>`;
 
@@ -2683,11 +2886,13 @@ async function pageSettings() {
       { name: 'email', label: 'Email login', type: 'email', required: true, full: true },
       { name: 'password', label: 'Kata sandi awal (min. 6 karakter)', type: 'text', required: true, attrs: 'minlength="6" autocomplete="new-password"' },
       { name: 'role', label: 'Peran', type: 'select', options: roleOpts },
+      { name: 'gajiPokok', label: 'Gaji pokok per bulan (Rp, opsional)', type: 'number', step: 50000, full: true },
     ]),
     onSubmit: async (d) => {
       try {
         const uid = await db.createUser(d.email, d.password);
         await db.set('staff', uid, { nama: d.nama, email: d.email, role: d.role });
+        if (d.gajiPokok) await db.set('payroll', uid, { gajiPokok: d.gajiPokok, nama: d.nama, peran: roleLabel(d.role) });
         audit('Buat akun staf', d.nama, `${d.email} · ${roleLabel(d.role)}`);
         toast('Akun staf dibuat: ' + d.email); pageSettings();
       } catch (err) {
@@ -2699,7 +2904,7 @@ async function pageSettings() {
   }));
   $('#addStaffUid')?.addEventListener('click', () => modal({
     title: 'Tambah Staf via UID',
-    body: `<p class="muted small">Untuk akun yang sudah ada di Firebase Authentication. UID tampil di layar saat staf tersebut mencoba login.</p>` + fieldsHTML([
+    body: `<p class="muted small">Untuk akun login yang sudah ada. Kode akun (UID) tampil di layar saat orang tersebut mencoba login.</p>` + fieldsHTML([
       { name: 'uid', label: 'UID akun', required: true, full: true },
       { name: 'nama', label: 'Nama', required: true },
       { name: 'email', label: 'Email', type: 'email' },

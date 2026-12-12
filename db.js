@@ -183,7 +183,7 @@ function createLocal() {
       const h = setInterval(tick, 2000);
       return () => clearInterval(h);
     },
-    async pushToken() { throw new Error('Notifikasi push hanya tersedia saat terhubung ke Firebase.'); },
+    async pushToken() { throw new Error('Notifikasi push tidak tersedia dalam mode demo.'); },
     watch(c, field, value, cb) {
       let last = '';
       const tick = () => {
@@ -215,7 +215,7 @@ function createLocal() {
 
 function seedData() {
   const at = (daysAgo, h = 9, m = 0) => { const t = new Date(); t.setDate(t.getDate() - daysAgo); t.setHours(h, m, 0, 0); return t.toISOString(); };
-  const D = { partCosts: {}, expenses: {}, customers: {}, vehicles: {}, parts: {}, services: {}, mechanics: {}, orders: {}, bookings: {}, settings: {}, staff: {} };
+  const D = { payroll: {}, partCosts: {}, expenses: {}, customers: {}, vehicles: {}, parts: {}, services: {}, mechanics: {}, orders: {}, bookings: {}, settings: {}, staff: {} };
   const put = (c, id, v, created = at(40)) => { D[c][id] = { ...v, createdAt: created, updatedAt: created }; };
 
   put('settings', 'bengkel', {
@@ -224,6 +224,7 @@ function seedData() {
   });
   put('staff', 'demo-admin', { nama: 'Admin Demo', email: 'demo@autosepakat.id', role: 'admin' });
   put('staff', 'demo-kasir', { nama: 'Kasir Demo', email: 'kasir@autosepakat.id', role: 'staf' });
+  put('payroll', 'demo-kasir', { gajiPokok: 2500000, nama: 'Kasir Demo', peran: 'Kasir' });
   put('staff', 'demo-mek', { nama: 'Andi Saputra', email: 'mekanik@autosepakat.id', role: 'mekanik', mechanicId: 'm1' });
 
   [['m1', 'Andi Saputra', 'Mesin & Injeksi', '081300000001', 35, 0], ['m2', 'Budi Santoso', 'Kelistrikan', '081300000002', 30, 5], ['m3', 'Rizal Fahmi', 'Servis Ringan & CVT', '081300000003', 30, 0]]

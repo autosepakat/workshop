@@ -1,6 +1,8 @@
 // Halaman booking publik — AutoSepakat Workshop · Copyright © SRISP 2026
 import { db } from './db.js';
-import { esc, today, fmtDate, plateCanon, waLink, pad, normHp } from './util.js';
+import { esc, today, fmtDate, plateCanon, waLink, pad, normHp, cleanMsg } from './util.js';
+import { VERSION } from './version.js';
+document.querySelectorAll('[data-ver]').forEach((el) => (el.textContent = 'v' + VERSION));
 import { setupPWA } from './pwa.js';
 import { setupTheme } from './theme.js';
 setupPWA();
@@ -69,7 +71,7 @@ f.addEventListener('submit', async (e) => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (err) {
     const dup = /permission|insufficient/i.test(err.message || err.code || '');
-    $('#err').innerHTML = `<div class="hint err">${dup ? `Nomor <b>${esc(d.hp)}</b> sudah memiliki booking pada ${esc(fmtDate(d.tanggal))}. Silakan pilih tanggal lain atau hubungi bengkel.` : 'Gagal mengirim booking. ' + esc(err.message || '')}</div>`;
+    $('#err').innerHTML = `<div class="hint err">${dup ? `Nomor <b>${esc(d.hp)}</b> sudah memiliki booking pada ${esc(fmtDate(d.tanggal))}. Silakan pilih tanggal lain atau hubungi bengkel.` : 'Gagal mengirim booking. ' + esc(cleanMsg(err))}</div>`;
     btn.disabled = false;
     btn.textContent = 'Kirim Booking';
   }

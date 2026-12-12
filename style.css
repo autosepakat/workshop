@@ -678,3 +678,9 @@ body.public { min-height: 100vh; display: flex; flex-direction: column; }
 .appr-amt b { font-family: var(--head); font-style: italic; font-size: 24px; color: var(--c-batal); }
 .appr-why { margin: 0; padding: 10px 12px; background: var(--bg-2); border-left: 3px solid var(--line); font-style: italic; color: var(--text-2); }
 .kw-disc { font-size: 11px; color: #c00500; }
+
+/* Gaji Saya — riwayat per bulan */
+.pay-month { border-top: 1px solid var(--line); }
+.pay-month .pm-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; }
+.pay-month .pm-head b { flex: 1; min-width: 120px; }
+.pay-month .pm-head span { font-weight: 700; }

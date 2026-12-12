@@ -1,6 +1,12 @@
 // Riwayat versi — AutoSepakat Workshop · Copyright © SRISP 2026
-export const VERSION = '2.5.0';
+export const VERSION = '2.6.0';
 export const CHANGELOG = [
+  { v: '2.6.0', d: '12 Des 2026', items: [
+    'Penggajian: gaji pokok semua karyawan (kasir, admin, mekanik), bayar dengan bonus/potongan, slip gaji PDF & WhatsApp',
+    'Menu Gaji Saya untuk kasir & admin',
+    'Data gaji bersifat rahasia — hanya Management/Admin & karyawan yang bersangkutan',
+    'Pesan kesalahan memakai bahasa sehari-hari; nomor versi seragam di seluruh aplikasi',
+  ] },
   { v: '2.5.0', d: '12 Des 2026', items: [
     'Jual Sparepart: penjualan langsung tanpa servis (stok, kwitansi, laporan)',
     'Diskon per item & per nota; tampil di nota, kwitansi, laporan & Excel',

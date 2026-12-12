@@ -1,5 +1,17 @@
 // Utilitas umum — AutoSepakat Workshop · Copyright © SRISP 2026
 
+// Ubah pesan error teknis menjadi bahasa sehari-hari (tanpa nama layanan server)
+export function cleanMsg(m) {
+  m = String(m?.message ?? m ?? '');
+  if (/permission|insufficient/i.test(m)) return 'Akses ditolak. Hubungi Management bila ini keliru.';
+  if (/network|unavailable|offline|failed to fetch|timeout/i.test(m)) return 'Koneksi internet bermasalah. Periksa sinyal lalu coba lagi.';
+  if (/quota|resource-exhausted/i.test(m)) return 'Batas pemakaian harian server tercapai. Coba lagi nanti atau hubungi pengelola sistem.';
+  if (/email-already-in-use/i.test(m)) return 'Email sudah dipakai akun lain.';
+  if (/weak-password/i.test(m)) return 'Kata sandi terlalu lemah (minimal 6 karakter).';
+  if (/invalid-email/i.test(m)) return 'Format email tidak valid.';
+  return m.replace(/FirebaseError:?\s*/gi, '').replace(/Firebase:?\s*/gi, '').replace(/Firestore/gi, 'database')
+    .replace(/\s*\((auth|firestore|functions|messaging|app-check|storage)\/[\w-]+\)\.?/gi, '').trim() || 'Terjadi kesalahan. Silakan coba lagi.';
+}
 export const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 

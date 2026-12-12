@@ -3,6 +3,7 @@ import { db } from './db.js';
 import { esc, rp, num, fmtDT, fmtLong, waLink } from './util.js';
 import { loadLibs, qrSvg, barcodeSvg, receiptPDF, receiptFileName, terbilang, showName } from './receipt.js';
 import { VERSION } from './version.js';
+document.querySelectorAll('[data-ver]').forEach((el) => (el.textContent = 'v' + VERSION));
 import { setupTheme } from './theme.js';
 import { setupPWA } from './pwa.js';
 setupTheme();

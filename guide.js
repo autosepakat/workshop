@@ -133,7 +133,7 @@ export const GUIDE = [
       <li>Izinkan notifikasi saat browser bertanya.</li>
       <li>Tekan <b>Tes bunyi & notifikasi</b> untuk mencoba.</li>
     </ol>
-    <p class="tip">Lakukan di setiap HP/komputer yang ingin berbunyi. Di iPhone, install aplikasi ke Layar Utama dulu. Notifikasi saat aplikasi benar-benar ditutup memerlukan pengaturan push oleh Management (lihat README).</p>`,
+    <p class="tip">Lakukan di setiap HP/komputer yang ingin berbunyi. Di iPhone, install aplikasi ke Layar Utama dulu. Notifikasi saat aplikasi benar-benar ditutup memerlukan pengaturan tambahan oleh pengelola sistem.</p>`,
   },
   {
     id: 'pelanggan', title: 'Pelanggan & Kendaraan', icon: 'users', roles: ['office'],
@@ -211,11 +211,11 @@ export const GUIDE = [
     <table class="g-tbl"><tr><th>Jenis pengeluaran</th><th>Dicatat lewat</th></tr>
       <tr><td>Belanja sparepart (stok)</td><td><b>Otomatis</b> — Sparepart › +Stok</td></tr>
       <tr><td>Komisi mekanik</td><td><b>Otomatis</b> — Komisi Mekanik › Bayar</td></tr>
-      <tr><td>Gaji karyawan / gaji pokok mekanik</td><td>Manual di Pengeluaran (pilih nama mekanik agar muncul di portal mekanik)</td></tr>
+      <tr><td>Gaji karyawan (kasir, admin, mekanik)</td><td><b>Otomatis</b> — Penggajian › Bayar gaji</td></tr>
       <tr><td>Listrik & air, sewa, internet, konsumsi, transportasi, pajak</td><td>Manual di Pengeluaran</td></tr>
       <tr><td>Alat bengkel, bahan habis pakai (majun, cairan pembersih)</td><td>Manual — kategori <i>Peralatan & Perawatan</i></td></tr></table>
     <p>Cara input manual: <b>+ Pengeluaran</b> → isi tanggal, kategori, jumlah, metode, keterangan → Simpan.</p>
-    <p class="tip">Kategori <i>Pembelian Sparepart</i> & <i>Komisi Mekanik</i> sengaja tidak bisa dipilih saat input manual agar tidak tercatat dua kali. Kasir hanya melihat pengeluaran yang ia catat sendiri; ubah/hapus khusus Admin.</p>`,
+    <p class="tip">Kategori <i>Pembelian Sparepart</i>, <i>Komisi Mekanik</i> & <i>Gaji Karyawan</i> sengaja tidak bisa dipilih saat input manual agar tidak tercatat dua kali. Kasir hanya melihat pengeluaran yang ia catat sendiri; ubah/hapus khusus Admin.</p>`,
   },
   {
     id: 'komisi', title: 'Komisi Mekanik', icon: 'percent', roles: ['admin'],
@@ -226,6 +226,34 @@ export const GUIDE = [
       <li><b>Bayar</b> → isi jumlah → tersimpan & otomatis tercatat di Pengeluaran.</li>
       <li><b>Rincian</b> (komisi per motor), <b>PDF</b> (laporan mekanik), <b>Slip WA</b> (kirim slip ke WhatsApp mekanik).</li>
     </ul>`,
+  },
+  {
+    id: 'gaji-admin', title: 'Penggajian (gaji semua karyawan)', icon: 'wallet', roles: ['admin'],
+    html: `
+    <h4>Pola gaji</h4>
+    <table class="g-tbl"><tr><th>Komponen</th><th>Kasir / Admin</th><th>Mekanik</th><th>Dibayar lewat</th></tr>
+      <tr><td>Gaji pokok bulanan</td><td>✓</td><td>✓</td><td>Penggajian › Bayar gaji</td></tr>
+      <tr><td>Bonus / tunjangan / lembur</td><td>✓</td><td>✓</td><td>Diisi saat Bayar gaji</td></tr>
+      <tr><td>Potongan / kasbon</td><td>✓</td><td>✓</td><td>Diisi saat Bayar gaji</td></tr>
+      <tr><td>Komisi dari servis</td><td>–</td><td>✓</td><td>Komisi Mekanik › Bayar</td></tr></table>
+    <h4>Langkah</h4>
+    <ol>
+      <li><b>Atur gaji pokok</b> sekali saja: menu <b>Penggajian</b> → <i>Atur gaji</i> pada tiap karyawan (atau saat membuat akun kasir / data mekanik).</li>
+      <li>Setiap bulan (atau saat bayar): <b>Penggajian</b> → pilih bulan → <b>Bayar gaji</b> → isi gaji pokok dibayar, bonus, potongan, tanggal & metode → Simpan.</li>
+      <li>Kirim <b>Slip</b> (PDF) atau <b>WA</b> ke karyawan.</li>
+      <li>Mekanik: komisi dibayar terpisah di menu <b>Komisi Mekanik</b>.</li>
+    </ol>
+    <p class="tip">Pembayaran otomatis tercatat di Pengeluaran (Gaji Karyawan) dan langsung terlihat oleh karyawan di halaman <b>Gaji Saya</b> / portal mekanik. Gaji boleh dibayar bertahap (mis. dua kali sebulan) — sisa dihitung otomatis. Angka gaji hanya bisa dilihat Management/Admin dan karyawan yang bersangkutan.</p>`,
+  },
+  {
+    id: 'gaji-saya', title: 'Gaji Saya', icon: 'cash', roles: ['kasir', 'admin'],
+    html: `
+    <ul>
+      <li>Menampilkan <b>gaji pokok</b> Anda, gaji yang <b>diterima bulan ini</b>, dan <b>sisa</b> yang belum dibayar.</li>
+      <li><b>Riwayat Gaji</b> per bulan: rincian pokok, bonus, potongan, metode, dan jumlah diterima.</li>
+      <li>Tombol <b>Slip PDF</b> untuk mengunduh slip gaji bulan tersebut.</li>
+    </ul>
+    <p class="tip">Data gaji Anda hanya bisa dilihat oleh Anda dan Management. Ada selisih? Hubungi Management.</p>`,
   },
   {
     id: 'aktivitas', title: 'Jejak Aktivitas', icon: 'history', roles: ['admin'],
@@ -261,7 +289,8 @@ export const GUIDE = [
       <tr><td>Hapus pelanggan</td><td>✓</td><td>✓ (tanpa riwayat)</td><td>–</td></tr>
       <tr><td>Ubah sparepart, jasa, mekanik, +Stok</td><td>✓</td><td>✓</td><td>lihat saja</td></tr>
       <tr><td>Harga modal, laba rugi, unduh Excel</td><td>✓</td><td>✓</td><td>–</td></tr>
-      <tr><td>Komisi mekanik, aktivitas, pengaturan</td><td>✓</td><td>✓</td><td>–</td></tr>
+      <tr><td>Komisi mekanik, penggajian, aktivitas, pengaturan</td><td>✓</td><td>✓</td><td>–</td></tr>
+      <tr><td>Melihat gaji sendiri (Gaji Saya)</td><td>–</td><td>✓</td><td>✓</td></tr>
       <tr><td>Buat akun Admin</td><td>✓</td><td>–</td><td>–</td></tr></table>
     <p class="tip">Mekanik memakai portal sendiri dan hanya melihat data miliknya.</p>`,
   },

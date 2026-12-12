@@ -151,3 +151,79 @@ export async function mechanicReportPDF(d) {
   doc.setProperties({ title: `Laporan Mekanik ${d.mech.nama}`, author: b.nama || 'AutoSepakat Workshop', creator: 'AutoSepakat Workshop' });
   return doc.output('blob');
 }
+
+/**
+ * Slip gaji bulanan (kasir, admin, mekanik)
+ * d: { bengkel, nama, peran, bulan, bulanLabel, gajiPokok, payments:[{tanggal, metode, jumlah, rincian:{pokok,bonus,potongan}, keterangan}] }
+ */
+export async function salarySlipPDF(d) {
+  await loadLibs();
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ unit: 'mm', format: 'a5' });
+  const W = 148, H = 210, M = 10, R = W - M;
+  const RED = [225, 6, 0], INK = [20, 20, 22], GREY = [110, 110, 116];
+  const b = d.bengkel || {};
+  await watermark(doc, W, H);
+  doc.setFillColor(...INK); doc.rect(0, 0, W, 4, 'F');
+  doc.setFillColor(...RED); doc.rect(0, 4, W * 0.42, 1.4, 'F');
+  try { doc.addImage(await getLogo(), 'PNG', M, 9, 46, 46 * 282 / 947); } catch {}
+  doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(11); doc.text(t(b.nama), R, 12, { align: 'right' });
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...GREY);
+  doc.text(doc.splitTextToSize(t(b.alamat), 72).slice(0, 2), R, 16, { align: 'right' });
+
+  let y = 30;
+  doc.setFillColor(...INK); doc.rect(M, y, W - 2 * M, 10, 'F');
+  doc.setFillColor(...RED); doc.rect(M, y, 2.2, 10, 'F');
+  doc.setTextColor(255); doc.setFont('helvetica', 'bolditalic'); doc.setFontSize(13); doc.text('SLIP GAJI', M + 6, y + 6.8);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.text(t(d.bulanLabel).toUpperCase(), R - 3, y + 6.5, { align: 'right' });
+  y += 17;
+  const kv = (k, v, yy) => { doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GREY); doc.text(k, M, yy); doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.text(t(v), M + 32, yy); };
+  kv('Nama', d.nama, y); kv('Jabatan', d.peran, y + 5); kv('Periode', d.bulanLabel, y + 10);
+  y += 18;
+
+  const pokok = d.payments.reduce((s, p) => s + (p.rincian?.pokok ?? p.jumlah), 0);
+  const bonus = d.payments.reduce((s, p) => s + (p.rincian?.bonus || 0), 0);
+  const pot = d.payments.reduce((s, p) => s + (p.rincian?.potongan || 0), 0);
+  const total = d.payments.reduce((s, p) => s + (Number(p.jumlah) || 0), 0);
+  const line = (k, v, opt = {}) => {
+    if (opt.fill) { doc.setFillColor(...opt.fill); doc.rect(M, y - 4.6, W - 2 * M, 7, 'F'); }
+    doc.setFont('helvetica', opt.bold ? 'bold' : 'normal'); doc.setFontSize(opt.big ? 11 : 9); doc.setTextColor(...(opt.color || INK));
+    doc.text(k, M + 3, y); doc.text(v, R - 3, y, { align: 'right' });
+    y += opt.big ? 8 : 6.4;
+  };
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...GREY); doc.text('RINCIAN PENGHASILAN', M, y); y += 5;
+  line('Gaji pokok (per bulan)', rp(d.gajiPokok), { fill: [245, 244, 241] });
+  line('Gaji pokok dibayar', rp(pokok));
+  line('Bonus / tunjangan / lembur', bonus ? '+ ' + rp(bonus) : rp(0));
+  line('Potongan / kasbon', pot ? '- ' + rp(pot) : rp(0), { color: pot ? RED : INK });
+  doc.setDrawColor(...INK); doc.setLineWidth(0.4); doc.line(M, y - 3.4, R, y - 3.4); y += 2;
+  line('TOTAL DITERIMA', rp(total), { bold: true, big: true });
+  const sisa = Math.max(0, (d.gajiPokok || 0) - pokok);
+  if (sisa) line('Sisa gaji pokok belum dibayar', rp(sisa), { color: GREY });
+  y += 4;
+
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...GREY); doc.text('PEMBAYARAN', M, y); y += 4;
+  doc.setFillColor(...INK); doc.rect(M, y, W - 2 * M, 6, 'F');
+  doc.setTextColor(255); doc.setFontSize(7.5); doc.text('TANGGAL', M + 2, y + 4); doc.text('METODE', M + 30, y + 4); doc.text('KETERANGAN', M + 52, y + 4); doc.text('JUMLAH', R - 2, y + 4, { align: 'right' });
+  y += 6;
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...INK);
+  for (const p of d.payments) {
+    const ket = doc.splitTextToSize(t(p.keterangan || '-'), 56);
+    doc.text(t(fmtDate(p.tanggal)), M + 2, y + 4.2); doc.text(t(p.metode || '-'), M + 30, y + 4.2); doc.text(ket, M + 52, y + 4.2);
+    doc.setFont('helvetica', 'bold'); doc.text(rp(p.jumlah), R - 2, y + 4.2, { align: 'right' }); doc.setFont('helvetica', 'normal');
+    y += Math.max(1, ket.length) * 3.6 + 3;
+    doc.setDrawColor(225); doc.setLineWidth(0.15); doc.line(M, y, R, y);
+  }
+  if (!d.payments.length) { doc.setTextColor(...GREY); doc.text('Belum ada pembayaran pada periode ini.', M + 2, y + 4.5); y += 8; }
+
+  const sy = Math.max(y + 12, H - 52);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...GREY);
+  doc.text('Penerima,', M + 22, sy, { align: 'center' }); doc.text('Management,', R - 22, sy, { align: 'center' });
+  doc.setDrawColor(180); doc.line(M + 4, sy + 20, M + 40, sy + 20); doc.line(R - 40, sy + 20, R - 4, sy + 20);
+  doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.text(t(d.nama), M + 22, sy + 24, { align: 'center' }); doc.text(t(b.nama), R - 22, sy + 24, { align: 'center' });
+  doc.setFillColor(...INK); doc.rect(0, H - 9, W, 9, 'F');
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(220);
+  doc.text(`Copyright © SRISP 2026  |  AutoSepakat Workshop v${VERSION}  |  Dokumen rahasia`, M, H - 3.6);
+  doc.setProperties({ title: `Slip Gaji ${d.nama} ${d.bulanLabel}`, author: b.nama || 'AutoSepakat Workshop' });
+  return doc.output('blob');
+}

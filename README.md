@@ -1,4 +1,4 @@
-# AutoSepakat Workshop v2.5
+# AutoSepakat Workshop v2.6
 
 Alamat aplikasi: **https://autosepakat.web.id**
 
@@ -215,3 +215,9 @@ Menu **Panduan** di aplikasi berisi cara pakai setiap menu, disesuaikan dengan p
 - **Kasir mengajukan diskon → Management menyetujui** dari menu **Persetujuan Diskon** (berbunyi + notifikasi). Setelah disetujui, layar kasir otomatis berubah. Admin/Management bisa langsung memberi diskon.
 - **Komisi mekanik** dihitung dari nilai jasa setelah diskon item.
 - Notifikasi push permintaan diskon saat aplikasi ditutup ikut aktif bila fitur push (Blaze + Cloud Functions) sudah dipasang — deploy ulang functions.
+
+## Pembaruan v2.6 — Penggajian
+Langkah setelah upload: tempel ulang `firestore.rules` › **Publish** (menambah koleksi rahasia `payroll` & akses Gaji Saya). Login sekali sebagai Management — gaji pokok mekanik lama otomatis dipindahkan ke penyimpanan rahasia.
+- **Penggajian** (Management/Admin): atur gaji pokok tiap karyawan, bayar gaji bulanan dengan bonus/potongan, slip PDF/WA.
+- **Gaji Saya** (Kasir/Admin): lihat gaji pokok, riwayat & slip.
+- Mekanik: gaji pokok & pembayaran gaji tampil di portal mekanik; komisi tetap lewat menu Komisi Mekanik.

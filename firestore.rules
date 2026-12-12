@@ -1,6 +1,6 @@
 rules_version = '2';
 // =============================================================
-//  Firestore Security Rules — AutoSepakat Workshop v2.5
+//  Firestore Security Rules — AutoSepakat Workshop v2.6
 //  Copyright © SRISP 2026
 //
 //  Peran (koleksi staff/{uid}.role):
@@ -111,7 +111,7 @@ service cloud.firestore {
     // ---- Keuangan ----
     match /expenses/{id} {
       // Kasir hanya bisa membaca pengeluaran yang ia catat sendiri
-      allow read: if isAdmin() || (isStaff() && resource.data.olehUid == request.auth.uid)
+      allow read: if isAdmin() || (isStaff() && (resource.data.olehUid == request.auth.uid || resource.data.staffUid == request.auth.uid))
         || (isMekanik() && resource.data.mechanicId == myMech());
       allow create: if isStaff() && request.resource.data.olehUid == request.auth.uid;
       allow update, delete: if isAdmin();
@@ -129,6 +129,13 @@ service cloud.firestore {
       allow create, update: if isStaff() && request.resource.data.uid == request.auth.uid;
       allow delete: if isAdmin() || (isStaff() && resource.data.uid == request.auth.uid);
       allow read: if isAdmin();
+    }
+
+    // ---- Gaji pokok (rahasia): hanya Admin/Management & karyawan yang bersangkutan ----
+    match /payroll/{id} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == id)
+        || (isMekanik() && id == 'mek_' + myMech());
+      allow write: if isAdmin();
     }
 
     match /stockLogs/{id} { allow read, create: if isAdmin(); allow update, delete: if isAdmin(); }

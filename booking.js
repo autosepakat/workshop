@@ -1,6 +1,6 @@
 // Halaman booking publik — AutoSepakat Workshop · Copyright © SRISP 2026
 import { db } from './db.js';
-import { esc, today, fmtDate, fmtPlate, waLink, pad } from './util.js';
+import { esc, today, fmtDate, plateCanon, waLink, pad, normHp } from './util.js';
 import { setupPWA } from './pwa.js';
 import { setupTheme } from './theme.js';
 setupPWA();
@@ -43,17 +43,21 @@ f.addEventListener('submit', async (e) => {
   e.preventDefault();
   $('#err').innerHTML = '';
   if (!f.checkValidity()) return f.reportValidity();
+  if (normHp(f.hp.value).length < 10) { $('#err').innerHTML = '<div class="hint err">No. WhatsApp tidak valid.</div>'; return; }
   if (f.tanggal.value < today()) { $('#err').innerHTML = '<div class="hint err">Tanggal tidak boleh di masa lalu.</div>'; return; }
   const btn = f.querySelector('[type=submit]');
   btn.disabled = true;
   btn.textContent = 'Mengirim…';
   const d = {
-    nama: f.nama.value.trim(), hp: f.hp.value.trim(), nopol: fmtPlate(f.nopol.value), kendaraan: f.kendaraan.value.trim(),
+    nama: f.nama.value.trim(), hp: f.hp.value.trim(), nopol: plateCanon(f.nopol.value), kendaraan: f.kendaraan.value.trim(),
     tanggal: f.tanggal.value, jam: f.jam.value, keluhan: f.keluhan.value.trim(), status: 'baru',
   };
+  // Jebakan bot: kolom tersembunyi "website" hanya diisi oleh robot spam
+  const isBot = !!f.website.value;
   try {
     await db.init();
-    await db.add('bookings', d);
+    // ID = no. HP + tanggal → satu nomor hanya bisa booking sekali per tanggal
+    if (!isBot) await db.set('bookings', `${normHp(d.hp)}_${d.tanggal}`, { ...d, createdAt: new Date().toISOString() });
     f.classList.add('hidden');
     const msg = `Halo ${st.nama}, saya ${d.nama} sudah booking servis untuk ${d.nopol} pada ${fmtDate(d.tanggal)} pukul ${d.jam}. Keluhan: ${d.keluhan}`;
     $('#done').innerHTML = `<div class="done-check">✓</div><h2>Booking terkirim!</h2>
@@ -64,7 +68,8 @@ f.addEventListener('submit', async (e) => {
     $('#done').classList.remove('hidden');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } catch (err) {
-    $('#err').innerHTML = `<div class="hint err">Gagal mengirim booking. ${esc(err.message || '')}</div>`;
+    const dup = /permission|insufficient/i.test(err.message || err.code || '');
+    $('#err').innerHTML = `<div class="hint err">${dup ? `Nomor <b>${esc(d.hp)}</b> sudah memiliki booking pada ${esc(fmtDate(d.tanggal))}. Silakan pilih tanggal lain atau hubungi bengkel.` : 'Gagal mengirim booking. ' + esc(err.message || '')}</div>`;
     btn.disabled = false;
     btn.textContent = 'Kirim Booking';
   }

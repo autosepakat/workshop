@@ -1,6 +1,7 @@
 // Lapisan data — Firebase (Auth + Firestore) atau Mode Demo (localStorage)
 // AutoSepakat Workshop · Copyright © SRISP 2026
-import { firebaseConfig } from './firebase-config.js';
+import * as CFG from './firebase-config.js';
+const { firebaseConfig } = CFG;
 
 const FB_VERSION = '10.12.2';
 export const isDemo = !firebaseConfig?.apiKey || /GANTI/i.test(firebaseConfig.apiKey);
@@ -19,6 +20,13 @@ async function createFirebase() {
     import(base + 'firebase-auth.js'),
   ]);
   const app = initializeApp(firebaseConfig);
+  // App Check (reCAPTCHA v3) — aktif jika RECAPTCHA_SITE_KEY diisi di firebase-config.js
+  if (CFG.RECAPTCHA_SITE_KEY) {
+    try {
+      const ac = await import(base + 'firebase-app-check.js');
+      ac.initializeAppCheck(app, { provider: new ac.ReCaptchaV3Provider(CFG.RECAPTCHA_SITE_KEY), isTokenAutoRefreshEnabled: true });
+    } catch (e) { console.warn('App Check gagal dimuat', e); }
+  }
   let fdb;
   try {
     // Cache offline (PWA): data tetap terbaca saat sinyal hilang
@@ -26,6 +34,12 @@ async function createFirebase() {
   } catch { fdb = fs.getFirestore(app); }
   const auth = au.getAuth(app);
   const ref = (c, id) => fs.doc(fdb, c, id);
+  const build = (c, filters = [], opts = {}) => {
+    const parts = filters.map(([f, op, v]) => fs.where(f, op, v));
+    if (opts.orderBy) parts.push(fs.orderBy(opts.orderBy, opts.desc ? 'desc' : 'asc'));
+    if (opts.limit) parts.push(fs.limit(opts.limit));
+    return fs.query(fs.collection(fdb, c), ...parts);
+  };
 
   return {
     async list(c) {
@@ -55,6 +69,25 @@ async function createFirebase() {
     async query(c, field, value) {
       const snap = await fs.getDocs(fs.query(fs.collection(fdb, c), fs.where(field, '==', value)));
       return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    },
+    // filters: [[field, op, value], ...]  opts: { orderBy, desc, limit }
+    async find(c, filters = [], opts = {}) {
+      const snap = await fs.getDocs(build(c, filters, opts));
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    },
+    watchQ(c, filters, cb, onErr, opts = {}) {
+      return fs.onSnapshot(build(c, filters, opts), (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...d.data() }))), (e) => onErr?.(e));
+    },
+    // Hitung jumlah dokumen (1 pembacaan per 1.000 dokumen) — hemat kuota
+    async count(c, filters = []) {
+      const snap = await fs.getCountFromServer(build(c, filters));
+      return snap.data().count;
+    },
+    // Token notifikasi push (Firebase Cloud Messaging)
+    async pushToken(vapidKey, swReg) {
+      const m = await import(base + 'firebase-messaging.js');
+      if (!(await m.isSupported())) throw new Error('Browser ini belum mendukung notifikasi push.');
+      return m.getToken(m.getMessaging(app), { vapidKey, serviceWorkerRegistration: swReg });
     },
     // Realtime: memanggil cb setiap ada perubahan data
     watch(c, field, value, cb, onErr) {
@@ -106,6 +139,25 @@ function createLocal() {
   const reload = () => { try { const d = JSON.parse(localStorage.getItem(KEY)); if (d) data = d; } catch {} };
   persist();
   const col = (c) => (data[c] ||= {});
+  const test = (v, [f, op, x]) => {
+    const a = v[f];
+    switch (op) {
+      case '==': return a === x;
+      case '!=': return a !== x && a !== undefined;
+      case 'in': return x.includes(a);
+      case '>=': return a !== undefined && a !== '' && a >= x;
+      case '<=': return a !== undefined && a !== '' && a <= x;
+      case '>': return a !== undefined && a !== '' && a > x;
+      case '<': return a !== undefined && a !== '' && a < x;
+      default: return true;
+    }
+  };
+  const run = (c, filters = [], opts = {}) => {
+    let rows = Object.entries(col(c)).filter(([, v]) => filters.every((fl) => test(v, fl))).map(([id, v]) => ({ id, ...clean(v) }));
+    if (opts.orderBy) { rows.sort((a, b) => String(a[opts.orderBy] ?? '').localeCompare(String(b[opts.orderBy] ?? ''))); if (opts.desc) rows.reverse(); }
+    if (opts.limit) rows = rows.slice(0, opts.limit);
+    return rows;
+  };
   const getUser = () => { try { return JSON.parse(sessionStorage.getItem(AUTH_KEY)) || memUser; } catch { return memUser; } };
   let authCb = null;
 
@@ -122,6 +174,16 @@ function createLocal() {
     },
     async remove(c, id) { reload(); delete col(c)[id]; persist(); },
     async query(c, field, value) { reload(); return Object.entries(col(c)).filter(([, v]) => v[field] === value).map(([id, v]) => ({ id, ...clean(v) })); },
+    async find(c, filters = [], opts = {}) { reload(); return run(c, filters, opts); },
+    async count(c, filters = []) { reload(); return run(c, filters).length; },
+    watchQ(c, filters, cb, onErr, opts = {}) {
+      let last = '';
+      const tick = () => { reload(); const rows = run(c, filters, opts); const sig = JSON.stringify(rows); if (sig !== last) { last = sig; cb(rows); } };
+      tick();
+      const h = setInterval(tick, 2000);
+      return () => clearInterval(h);
+    },
+    async pushToken() { throw new Error('Notifikasi push hanya tersedia saat terhubung ke Firebase.'); },
     watch(c, field, value, cb) {
       let last = '';
       const tick = () => {

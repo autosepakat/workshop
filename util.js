@@ -24,7 +24,13 @@ export const addDays = (key, n) => {
 export const fmtDate = (iso) =>
   iso ? new Date(iso.length === 10 ? iso + 'T00:00:00' : iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
 export const fmtDT = (iso) =>
-  iso ? new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '-';
+  iso ? new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
+// Tanggal panjang untuk dokumen resmi (kwitansi): "Sabtu, 12 Desember 2026 pukul 10.05"
+export const fmtLong = (iso) => {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  return d.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + ' pukul ' + d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+};
 export const toLocalInput = (iso) => {
   if (!iso) return '';
   const d = new Date(iso);
@@ -43,6 +49,12 @@ export const timeAgo = (iso) => {
 
 export const normPlate = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 export const fmtPlate = (s) => String(s || '').toUpperCase().replace(/\s+/g, ' ').trim();
+// Format baku plat Indonesia: "b6672pqr" → "B 6672 PQR"
+export const plateCanon = (s) => {
+  const k = normPlate(s);
+  const m = k.match(/^([A-Z]{1,2})(\d{1,4})([A-Z]{0,3})$/);
+  return m ? [m[1], m[2], m[3]].filter(Boolean).join(' ') : fmtPlate(s);
+};
 
 export const normHp = (s) => {
   let d = String(s || '').replace(/\D/g, '');
@@ -100,6 +112,8 @@ const ICONS = {
   receipt: 'M4 2v20l3-2 3 2 3-2 3 2 3-2 3 2V2l-3 2-3-2-3 2-3-2-3 2z M8 8h8 M8 12h8 M8 16h5',
   wallet: 'M20 7H5a2 2 0 0 1 0-4h14v4 M3 5v14a2 2 0 0 0 2 2h16V7 M16 14h.01',
   percent: 'M19 5L5 19 M6.5 9a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z M17.5 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
+  bell: 'M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9 M13.73 21a2 2 0 0 1-3.46 0',
+  history: 'M3 3v5h5 M3.05 13A9 9 0 1 0 6 5.3L3 8 M12 7v5l4 2',
   undo: 'M3 7v6h6 M21 17a9 9 0 0 0-15-6.7L3 13',
 };
 export const icon = (name) =>

@@ -1,7 +1,10 @@
 // AutoSepakat Workshop — Aplikasi Manajemen Bengkel Sepeda Motor
 // Copyright © SRISP 2026
 import { db } from './db.js';
-import { SUPERADMIN_EMAIL } from './firebase-config.js';
+// Namespace import: tetap jalan walau firebase-config.js versi lama belum punya baris baru
+import * as CFG from './firebase-config.js';
+const SUPERADMIN_EMAIL = CFG.SUPERADMIN_EMAIL || '';
+const VAPID_KEY = CFG.VAPID_KEY || '';
 import { setupPWA, canInstall } from './pwa.js';
 import { setupTheme } from './theme.js';
 import { loadLibs, buildReceipt, receiptPDF, receiptUrl, receiptFileName, genToken } from './receipt.js';
@@ -10,7 +13,7 @@ import { buildXlsx } from './xlsx.js';
 import { mechanicReportPDF } from './pdfreport.js';
 import {
   esc, rp, num, sum, pad, dayKey, today, addDays, fmtDate, fmtDT, toLocalInput, timeAgo,
-  normPlate, fmtPlate, normHp, waLink, toCSV, download, icon,
+  normPlate, fmtPlate, plateCanon, normHp, waLink, toCSV, download, icon,
 } from './util.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -60,6 +63,7 @@ const NAV = [
   ['laporan', 'Laporan', 'chart'],
   ['pengeluaran', 'Pengeluaran', 'wallet'],
   ['komisi', 'Komisi Mekanik', 'percent', 'admin'],
+  ['aktivitas', 'Aktivitas', 'history', 'admin'],
   ['pengaturan', 'Pengaturan', 'sliders'],
 ];
 const NAV_MEK = [
@@ -173,6 +177,35 @@ function setBadge(route, n) {
   if (b) { b.textContent = n; b.hidden = !n; }
 }
 
+/* ---------- Helper kuota, error & audit ---------- */
+const ACTIVE = ['antri', 'dikerjakan', 'selesai'];
+// "YYYY-MM-DD" (jam lokal) → rentang ISO untuk query Firestore
+const rangeISO = (from, to) => [new Date(from + 'T00:00:00').toISOString(), new Date(to + 'T23:59:59.999').toISOString()];
+// Pesan error; bila Firestore meminta index, tampilkan tombol pembuatnya
+function errHTML(e) {
+  const m = String(e?.message || e || 'Terjadi kesalahan');
+  const url = (m.match(/https:\/\/console\.firebase\.google\.com\S+/) || [])[0];
+  return `<div class="hint err m">${esc(url ? 'Database perlu index tambahan untuk tampilan ini (sekali saja).' : m)}${url ? `<br><a class="btn sm primary" href="${esc(url)}" target="_blank" rel="noopener">Buat index sekarang</a><br><small>Setelah index aktif (±2–5 menit), muat ulang halaman.</small>` : ''}</div>`;
+}
+// Jejak aktivitas: dicatat diam-diam, tidak bisa diubah/dihapus siapa pun
+function audit(aksi, target = '', detail = '') {
+  if (!S.user || !S.staff) return;
+  db.add('auditLogs', {
+    at: nowISO(), uid: S.user.uid, nama: S.staff.nama || '', role: S.staff.role || '', aksi,
+    target: String(target ?? '').slice(0, 140), detail: (typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 600),
+  }).catch(() => {});
+}
+// Nama perangkat ringkas untuk jejak login, mis. "Android · Chrome"
+function deviceName() {
+  const u = navigator.userAgent;
+  const os = /Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iPhone/iPad' : /Windows/.test(u) ? 'Windows' : /Mac OS/.test(u) ? 'Mac' : /Linux/.test(u) ? 'Linux' : 'Perangkat lain';
+  const br = /Edg\//.test(u) ? 'Edge' : /SamsungBrowser/.test(u) ? 'Samsung Internet' : /Chrome\//.test(u) ? 'Chrome' : /Firefox\//.test(u) ? 'Firefox' : /Safari\//.test(u) ? 'Safari' : 'Browser';
+  const pwa = matchMedia('(display-mode: standalone)').matches ? ' · aplikasi terpasang' : '';
+  return `${os} · ${br}${pwa}`;
+}
+const diffText = (a, b, keys, labels = {}) => keys.filter((k) => String(a?.[k] ?? '') !== String(b?.[k] ?? ''))
+  .map((k) => `${labels[k] || k}: ${a?.[k] ?? '-'} → ${b?.[k] ?? '-'}`).join('; ');
+
 // Riwayat versi (tombol di samping copyright)
 document.addEventListener('click', (e) => {
   if (!e.target.closest('[data-changelog]')) return;
@@ -265,16 +298,80 @@ function showApp() {
     <button class="icon-btn light" id="sideInstall" data-install title="Install aplikasi" hidden>${icon('download')}</button>
     <button class="icon-btn light" id="logoutBtn" title="Keluar">${icon('logout')}</button>`;
   const ib = $('#sideInstall'); if (ib) ib.hidden = !canInstall();
-  $('#logoutBtn').onclick = async () => { if (await confirmBox('Keluar dari aplikasi?', 'Keluar')) db.logout(); };
-  if (!isMekanik()) refreshBadges();
+  $('#logoutBtn').onclick = async () => {
+    if (!(await confirmBox('Keluar dari aplikasi?', 'Keluar'))) return;
+    audit('Keluar aplikasi');
+    S.bookWatch?.(); S.bookWatch = null;
+    const tk = localStorage.getItem('as_push');
+    if (tk) { await db.remove('pushTokens', tk).catch(() => {}); localStorage.removeItem('as_push'); }
+    db.logout();
+  };
+  if (!isMekanik()) { refreshBadges(); startBookingWatch(); }
 }
 
+// Badge menu dihitung dengan "count" (hemat kuota, tidak membaca isi data)
 async function refreshBadges() {
+  try { setBadge('servis', await db.count('orders', [['status', 'in', ACTIVE]])); } catch {}
+}
+
+/* ---------- Notifikasi booking masuk ---------- */
+function startBookingWatch() {
+  S.bookWatch?.();
+  let known = null;
+  S.bookWatch = db.watchQ('bookings', [['status', '==', 'baru']], (rows) => {
+    setBadge('booking', rows.length);
+    try { navigator.setAppBadge?.(rows.length || 0); } catch {}
+    if (known) {
+      const fresh = rows.filter((r) => !known.has(r.id));
+      if (fresh.length) notifyBooking(fresh);
+    }
+    known = new Set(rows.map((r) => r.id));
+  }, () => {});
+}
+function beep() {
   try {
-    const [orders, bookings] = await Promise.all([db.list('orders'), db.list('bookings')]);
-    setBadge('servis', orders.filter((o) => ['antri', 'dikerjakan', 'selesai'].includes(o.status)).length);
-    setBadge('booking', bookings.filter((b) => b.status === 'baru').length);
+    const C = window.AudioContext || window.webkitAudioContext;
+    const ctx = new C();
+    [0, 0.2, 0.4].forEach((t0, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'square'; o.frequency.value = i === 2 ? 1320 : 880;
+      g.gain.setValueAtTime(0.0001, ctx.currentTime + t0);
+      g.gain.exponentialRampToValueAtTime(0.2, ctx.currentTime + t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t0 + 0.16);
+      o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + t0); o.stop(ctx.currentTime + t0 + 0.17);
+    });
+    setTimeout(() => ctx.close(), 1000);
   } catch {}
+}
+async function showSysNotif(title, body, tag, url = './index.html#booking') {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return false;
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const opt = { body, icon: 'icon-192.png', badge: 'icon-192.png', tag, renotify: true, vibrate: [200, 100, 200], data: { url } };
+    if (reg) await reg.showNotification(title, opt); else new Notification(title, opt);
+    return true;
+  } catch { return false; }
+}
+async function notifyBooking(list) {
+  const b = list[0];
+  const title = list.length > 1 ? `${list.length} booking servis baru` : `Booking baru: ${b.nama}`;
+  const body = list.length > 1 ? list.map((x) => `${x.nama} (${x.nopol})`).join(', ') : `${b.nopol} · ${fmtDate(b.tanggal)} ${b.jam || ''} — ${b.keluhan || ''}`;
+  beep();
+  toast('🔔 ' + title);
+  showSysNotif(title, body, 'booking-' + b.id);
+  if ((location.hash || '').startsWith('#booking') || (location.hash || '#dashboard') === '#dashboard') router();
+}
+const notifState = () => (!('Notification' in window) ? 'unsupported' : Notification.permission);
+async function enableNotifications() {
+  if (!('Notification' in window)) throw new Error('Browser ini tidak mendukung notifikasi. Di iPhone, install aplikasi ke Layar Utama dulu (iOS 16.4+).');
+  const p = await Notification.requestPermission();
+  if (p !== 'granted') throw new Error('Izin notifikasi ditolak. Izinkan dari pengaturan browser / situs.');
+  if (!VAPID_KEY || db.demo) return false;
+  const reg = await navigator.serviceWorker.ready;
+  const token = await db.pushToken(VAPID_KEY, reg);
+  await db.set('pushTokens', token, { uid: S.user.uid, nama: S.staff?.nama || '', role: S.staff?.role || '', ua: navigator.userAgent.slice(0, 120) });
+  localStorage.setItem('as_push', token);
+  return true;
 }
 
 const layout = $('#app');
@@ -304,6 +401,7 @@ async function start() {
     catch { S.settings = { ...DEFAULT_SETTINGS }; }
     showApp();
     router();
+    if (!sessionStorage.getItem('as_in_' + user.uid)) { try { sessionStorage.setItem('as_in_' + user.uid, '1'); } catch {} audit('Masuk aplikasi', roleLabel(S.staff.role), deviceName()); }
   });
 }
 window.addEventListener('hashchange', () => { if (S.staff) router(); });
@@ -324,6 +422,7 @@ const routes = {
   laporan: pageReport,
   pengeluaran: pageExpenses,
   komisi: pageKomisi,
+  aktivitas: pageAudit,
   pengaturan: pageSettings,
 };
 const navOf = { order: 'servis', 'servis-baru': 'servis' };
@@ -343,7 +442,7 @@ async function router() {
   try { await fn(param ? decodeURIComponent(param) : undefined); }
   catch (e) {
     console.error(e);
-    view.innerHTML = `<div class="hint err">Gagal memuat data: ${esc(e.message)}${/permission/i.test(e.message) ? '<br>Periksa Firestore Rules dan pastikan akun Anda terdaftar di koleksi staff.' : ''}</div>`;
+    view.innerHTML = /permission/i.test(e.message) ? `<div class="hint err">Akses ditolak: ${esc(e.message)}<br>Periksa Firestore Rules (versi terbaru sudah di-Publish?).</div>` : errHTML(e);
   }
   window.scrollTo(0, 0);
 }
@@ -353,28 +452,37 @@ async function router() {
    ========================================================= */
 async function pageDashboard() {
   setTitle('Dashboard', `<a class="btn primary" href="#servis-baru">${icon('plus')}<span>Servis Baru</span></a>`);
-  const [orders, parts, bookings] = await Promise.all([db.list('orders'), db.list('parts'), db.list('bookings')]);
   const t = today();
-  const masuk = orders.filter((o) => dayKey(o.createdAt) === t);
-  const aktif = orders.filter((o) => ['antri', 'dikerjakan', 'selesai'].includes(o.status))
-    .sort((a, b) => ({ selesai: 0, dikerjakan: 1, antri: 2 }[a.status] - { selesai: 0, dikerjakan: 1, antri: 2 }[b.status]) || (a.createdAt || '').localeCompare(b.createdAt || ''));
-  const lunas = orders.filter((o) => o.status === 'lunas' && dayKey(o.paidAt) === t);
+  const [s0, e0] = rangeISO(t, t);
+  // Hanya data yang dibutuhkan: antrean aktif + transaksi hari ini (bukan seluruh riwayat)
+  const [aktifRaw, masuk, paidToday, parts, bookBaru, bookToday] = await Promise.all([
+    db.find('orders', [['status', 'in', ACTIVE]]),
+    db.count('orders', [['createdAt', '>=', s0], ['createdAt', '<=', e0]]),
+    db.find('orders', [['paidAt', '>=', s0], ['paidAt', '<=', e0]]),
+    db.list('parts'),
+    db.find('bookings', [['status', '==', 'baru']]),
+    db.count('bookings', [['tanggal', '==', t]]),
+  ]);
+  const rank = { selesai: 0, dikerjakan: 1, antri: 2 };
+  const aktif = aktifRaw.sort((a, b) => rank[a.status] - rank[b.status] || (a.createdAt || '').localeCompare(b.createdAt || ''));
+  const lunas = paidToday.filter((o) => o.status === 'lunas');
   const low = parts.filter((p) => (Number(p.stok) || 0) <= (Number(p.stokMin) || 0)).sort((a, b) => a.stok - b.stok);
-  const bookBaru = bookings.filter((b) => b.status === 'baru');
-  const bookToday = bookings.filter((b) => b.tanggal === t && ['baru', 'dikonfirmasi'].includes(b.status));
   setBadge('servis', aktif.length);
   setBadge('booking', bookBaru.length);
 
   const jam = new Date().getHours();
   const salam = jam < 11 ? 'Selamat pagi' : jam < 15 ? 'Selamat siang' : jam < 18 ? 'Selamat sore' : 'Selamat malam';
+  const askNotif = notifState() === 'default' && !localStorage.getItem('as_notif_skip');
   view.innerHTML = `
   <div class="greet"><div><h2>${salam}, ${esc(isSuper() ? 'Bos' : (S.staff?.nama || '').split(' ')[0])}</h2>
     <p class="muted">${new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></div></div>
+  ${askNotif ? `<div class="notif-ask">${icon('bell')}<div><b>Aktifkan notifikasi booking</b><small>HP/komputer ini akan berbunyi setiap ada booking online masuk.</small></div>
+    <button class="btn sm primary" id="nAsk">Aktifkan</button><button class="icon-btn" id="nSkip" title="Nanti">${icon('x')}</button></div>` : ''}
   <div class="kpis">
     ${kpi('Pendapatan hari ini', rp(sum(lunas, (o) => o.total)), 'cash', `${lunas.length} transaksi lunas`, true)}
-    ${kpi('Motor masuk hari ini', masuk.length, 'wrench', 'work order dibuat')}
+    ${kpi('Motor masuk hari ini', masuk, 'wrench', 'work order dibuat')}
     ${kpi('Di bengkel sekarang', aktif.length, 'clock', `${aktif.filter((o) => o.status === 'selesai').length} siap diambil`)}
-    ${kpi('Booking baru', bookBaru.length, 'calendar', `${bookToday.length} jadwal hari ini`)}
+    ${kpi('Booking baru', bookBaru.length, 'calendar', `${bookToday} jadwal hari ini`)}
   </div>
   <div class="cols">
     <section class="card">
@@ -388,10 +496,15 @@ async function pageDashboard() {
       </section>
       <section class="card">
         <div class="card-head"><h2>Booking Masuk</h2><a href="#booking">Kelola →</a></div>
-        ${bookBaru.length ? `<ul class="mini-list">${bookBaru.slice(0, 6).map((b) => `<li><span>${esc(b.nama)}<small>${esc(b.nopol)} · ${esc(b.kendaraan || '')}</small></span><b>${fmtDate(b.tanggal)}<small>${esc(b.jam || '')}</small></b></li>`).join('')}</ul>` : '<p class="muted small">Belum ada booking baru.</p>'}
+        ${bookBaru.length ? `<ul class="mini-list">${bookBaru.sort((a, b) => (a.tanggal + a.jam).localeCompare(b.tanggal + b.jam)).slice(0, 6).map((b) => `<li><span>${esc(b.nama)}<small>${esc(b.nopol)} · ${esc(b.kendaraan || '')}</small></span><b>${fmtDate(b.tanggal)}<small>${esc(b.jam || '')}</small></b></li>`).join('')}</ul>` : '<p class="muted small">Belum ada booking baru.</p>'}
       </section>
     </div>
   </div>`;
+  $('#nAsk') && ($('#nAsk').onclick = async () => {
+    try { const push = await enableNotifications(); toast(push ? 'Notifikasi aktif (termasuk saat aplikasi ditutup)' : 'Notifikasi aktif saat aplikasi terbuka'); pageDashboard(); }
+    catch (e) { toast(e.message, 'err'); }
+  });
+  $('#nSkip') && ($('#nSkip').onclick = () => { localStorage.setItem('as_notif_skip', '1'); $('.notif-ask')?.remove(); });
 }
 
 function queueItem(o) {
@@ -406,60 +519,113 @@ function queueItem(o) {
 /* =========================================================
    DAFTAR SERVIS / WORK ORDER
    ========================================================= */
+// Cari motor berdasarkan no. polisi di SELURUH riwayat (pakai index nopolKey, hemat kuota)
+async function findOrdersByPlate(q) {
+  const k = normPlate(q);
+  const forms = [...new Set([fmtPlate(q), plateCanon(q)])];
+  const [a, b] = await Promise.all([db.find('orders', [['nopolKey', '==', k]]), db.find('orders', [['nopol', 'in', forms]])]);
+  const m = new Map([...a, ...b].map((o) => [o.id, o]));
+  return [...m.values()].sort((x, y) => (y.createdAt || '').localeCompare(x.createdAt || ''));
+}
+
 async function pageOrders() {
   setTitle('Servis', `<a class="btn primary" href="#servis-baru">${icon('plus')}<span>Servis Baru</span></a>`);
-  const orders = (await db.list('orders')).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   const TABS = [['aktif', 'Aktif'], ['antri', 'Antri'], ['dikerjakan', 'Dikerjakan'], ['selesai', 'Selesai'], ['lunas', 'Lunas'], ['batal', 'Batal'], ['semua', 'Semua']];
-  const match = (o, t) => t === 'semua' ? true : t === 'aktif' ? ['antri', 'dikerjakan', 'selesai'].includes(o.status) : o.status === t;
-  setBadge('servis', orders.filter((o) => match(o, 'aktif')).length);
+  const PERIOD_TABS = ['lunas', 'batal', 'semua'];
+  const active = await db.find('orders', [['status', 'in', ACTIVE]]);
+  setBadge('servis', active.length);
+  let periodRows = null, periodKey = '', allSearch = null;
 
   view.innerHTML = `
-    <div class="tabs" id="tabs">${TABS.map(([k, l]) => `<button data-tab="${k}">${l}<span>${orders.filter((o) => match(o, k)).length}</span></button>`).join('')}</div>
+    <div class="tabs" id="tabs"></div>
+    <div id="per" hidden>${periodPicker('today')}</div>
     <div class="toolbar">
       <div class="search">${icon('search')}<input id="q" type="search" placeholder="Cari no. polisi, nama, no. WO…"></div>
-      <input type="date" id="fDate" title="Filter tanggal masuk">
+      <button class="btn sm" id="qAll" hidden>${icon('search')}Cari no. polisi di semua tanggal</button>
     </div>
     <div class="card flush" id="list"></div>`;
 
-  const draw = () => {
-    $$('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.orderTab));
+  const loadPeriod = async () => {
+    const from = $('#dFrom').value, to = $('#dTo').value;
+    const key = `${S.orderTab}|${from}|${to}`;
+    if (key === periodKey && periodRows) return;
+    const [s0, e0] = rangeISO(from, to);
+    $('#list').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+    periodRows = S.orderTab === 'lunas'
+      ? await db.find('orders', [['paidAt', '>=', s0], ['paidAt', '<=', e0]])
+      : await db.find('orders', [['createdAt', '>=', s0], ['createdAt', '<=', e0]]);
+    periodKey = key;
+  };
+  const draw = async () => {
+    const tab = S.orderTab;
+    const isPer = PERIOD_TABS.includes(tab);
+    $('#per').hidden = !isPer || !!allSearch;
+    $('#tabs').innerHTML = TABS.map(([k, l]) => {
+      const n = ACTIVE.includes(k) ? active.filter((o) => o.status === k).length : k === 'aktif' ? active.length : '';
+      return `<button data-tab="${k}" class="${k === tab && !allSearch ? 'on' : ''}">${l}${n !== '' ? `<span>${n}</span>` : ''}</button>`;
+    }).join('');
     const q = $('#q').value.trim().toLowerCase();
     const qp = normPlate(q);
-    const dt = $('#fDate').value;
-    const rows = orders.filter((o) => match(o, S.orderTab))
-      .filter((o) => !dt || dayKey(o.createdAt) === dt)
-      .filter((o) => !q || (qp && normPlate(o.nopol).includes(qp)) || [o.customerNama, o.no, o.kendaraan, o.mechanicNama].some((x) => String(x || '').toLowerCase().includes(q)))
-      .slice(0, 300);
-    $('#list').innerHTML = rows.length ? table([
+    $('#qAll').hidden = qp.length < 4;
+    let base, note = '';
+    if (allSearch) { base = allSearch; note = `<div class="hint m">Hasil pencarian <b>${esc(fmtPlate(q))}</b> di semua tanggal · <a href="#" id="qBack">kembali</a></div>`; }
+    else if (isPer) {
+      try { await loadPeriod(); } catch (e) { $('#list').innerHTML = errHTML(e); return; }
+      base = periodRows.filter((o) => tab === 'semua' || o.status === tab);
+    } else base = active.filter((o) => tab === 'aktif' || o.status === tab);
+    const rows = base
+      .filter((o) => allSearch || !q || (qp && normPlate(o.nopol).includes(qp)) || [o.customerNama, o.no, o.kendaraan, o.mechanicNama].some((x) => String(x || '').toLowerCase().includes(q)))
+      .sort((a, b) => (b.paidAt || b.createdAt || '').localeCompare(a.paidAt || a.createdAt || ''));
+    $('#list').innerHTML = note + (rows.length ? table([
       { label: 'No. WO', render: (o) => `<b>${esc(o.no)}</b><div class="muted small">${fmtDT(o.createdAt)}</div>` },
       { label: 'Kendaraan', render: (o) => `${plate(o.nopol)}<div class="small">${esc(o.kendaraan || '')}</div>` },
       { label: 'Pelanggan', render: (o) => esc(o.customerNama || '-') },
       { label: 'Mekanik', render: (o) => esc(o.mechanicNama || '—') },
       { label: 'Status', render: (o) => chip(o.status) },
       { label: 'Total', cls: 'r', render: (o) => `<b>${rp(o.total)}</b>` },
-    ], rows, { rowHref: (o) => `#order/${o.id}` }) : empty('Tidak ada data servis.');
+    ], rows, { rowHref: (o) => `#order/${o.id}` }) : empty(isPer && !allSearch ? 'Tidak ada data pada periode ini. Coba pilih 7 hari / bulan ini.' : 'Tidak ada data servis.'));
+    $('#qBack') && ($('#qBack').onclick = (e) => { e.preventDefault(); allSearch = null; $('#q').value = ''; draw(); });
   };
-  $('#tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) { S.orderTab = b.dataset.tab; draw(); } };
-  $('#q').oninput = draw;
-  $('#fDate').onchange = draw;
+  $('#tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) { S.orderTab = b.dataset.tab; allSearch = null; draw(); } };
+  $('#q').oninput = () => { if (allSearch) allSearch = null; draw(); };
+  $('#qAll').onclick = async () => {
+    try { allSearch = await findOrdersByPlate($('#q').value); draw(); } catch (e) { $('#list').innerHTML = errHTML(e); }
+  };
+  bindPeriod(() => { periodKey = ''; draw(); });
   draw();
 }
 
 /* ---------- Form Servis Baru ---------- */
+async function findVehicle(nopol) {
+  const k = normPlate(nopol);
+  if (k.length < 3) return null;
+  let r = await db.find('vehicles', [['nopolKey', '==', k]], { limit: 1 });
+  if (!r.length) r = await db.find('vehicles', [['nopol', 'in', [...new Set([fmtPlate(nopol), plateCanon(nopol)])]]], { limit: 1 });
+  return r[0] || null;
+}
+async function findCustomerByHp(hp) {
+  const k = normHp(hp);
+  if (k.length < 9) return null;
+  let r = await db.find('customers', [['hpKey', '==', k]], { limit: 1 });
+  if (!r.length) r = await db.find('customers', [['hp', '==', String(hp).trim()]], { limit: 1 });
+  return r[0] || null;
+}
+const custKeys = (d) => ({ hpKey: normHp(d.hp), namaKey: String(d.nama || '').trim().toLowerCase() });
+
 async function pageOrderNew() {
   setTitle('Servis Baru', `<a class="btn ghost" href="#servis">${icon('back')}<span>Kembali</span></a>`);
-  const [customers, vehicles, mechanics, orders] = await Promise.all([db.list('customers'), db.list('vehicles'), db.list('mechanics'), db.list('orders')]);
+  const [mechanics, active] = await Promise.all([db.list('mechanics'), db.find('orders', [['status', 'in', ['antri', 'dikerjakan']]])]);
   const pre = S.prefill || {};
   S.prefill = null;
-  const busy = (mid) => orders.filter((o) => o.mechanicId === mid && ['antri', 'dikerjakan'].includes(o.status)).length;
+  const busy = (mid) => active.filter((o) => o.mechanicId === mid).length;
+  let foundVeh = null, foundOwner = null, foundCust = null;
 
   view.innerHTML = `
   <form class="card form-page" id="fNew" novalidate>
     ${pre.bookingId ? `<div class="hint ok">Dari booking online: <b>${esc(pre.nama)}</b> · ${fmtDate(pre.tanggal)} ${esc(pre.jam || '')}</div>` : ''}
     <h2>Kendaraan</h2>
-    <input type="hidden" name="vehicleId"><input type="hidden" name="customerId">
     <div class="grid-form three">
-      <label class="field"><span>No. Polisi <b class="req">*</b></span><input name="nopol" required placeholder="B 1234 XYZ" list="dlNopol" autocomplete="off" class="upper" value="${esc(pre.nopol || '')}"></label>
+      <label class="field"><span>No. Polisi <b class="req">*</b></span><input name="nopol" required placeholder="B 1234 XYZ" autocomplete="off" class="upper" value="${esc(pre.nopol || '')}"></label>
       <label class="field"><span>Merk</span><input name="merk" list="dlMerk" placeholder="Honda"></label>
       <label class="field"><span>Tipe / Model</span><input name="tipe" placeholder="Vario 125" value="${esc(pre.kendaraan || '')}"></label>
       <label class="field"><span>Tahun</span><input name="tahun" type="number" min="1970" max="2100" placeholder="2021"></label>
@@ -484,35 +650,42 @@ async function pageOrderNew() {
     </div>
     <div class="form-actions"><a href="#servis" class="btn ghost">Batal</a><button class="btn primary" type="submit">${icon('check')}Buat Work Order</button></div>
   </form>
-  <datalist id="dlNopol">${vehicles.map((v) => `<option value="${esc(v.nopol)}">${esc(v.merk || '')} ${esc(v.tipe || '')}</option>`).join('')}</datalist>
   <datalist id="dlMerk">${['Honda', 'Yamaha', 'Suzuki', 'Kawasaki', 'TVS', 'Vespa', 'Benelli', 'Royal Enfield', 'KTM', 'Viar'].map((m) => `<option value="${m}">`).join('')}</datalist>`;
 
   const f = $('#fNew');
-  const lookupVehicle = () => {
-    const v = vehicles.find((x) => normPlate(x.nopol) === normPlate(f.nopol.value));
+  let seq = 0;
+  const lookupVehicle = async () => {
+    const my = ++seq;
     const hint = $('#vehHint');
-    if (v) {
-      const c = customers.find((x) => x.id === v.customerId);
-      f.vehicleId.value = v.id;
-      ['merk', 'tipe', 'tahun', 'warna'].forEach((k) => (f[k].value = v[k] || ''));
-      if (c) { f.customerId.value = c.id; f.nama.value = c.nama; f.hp.value = c.hp || ''; }
-      const last = orders.filter((o) => o.vehicleId === v.id).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))[0];
-      hint.className = 'hint ok';
-      hint.innerHTML = `Kendaraan terdaftar${c ? ` milik <b>${esc(c.nama)}</b>` : ''}.${last ? ` Servis terakhir ${fmtDate(last.createdAt)} (${last.km ? num(last.km) + ' km' : '-'}) — ${esc(last.keluhan || '')}` : ''}`;
-    } else {
-      f.vehicleId.value = '';
-      hint.className = 'hint';
-      hint.textContent = f.nopol.value.trim() ? 'Kendaraan baru — akan didaftarkan otomatis.' : '';
-    }
+    const val = f.nopol.value.trim();
+    if (!val) { foundVeh = null; hint.textContent = ''; return; }
+    hint.className = 'hint'; hint.textContent = 'Mencari data kendaraan…';
+    try {
+      const v = await findVehicle(val);
+      if (my !== seq) return;
+      foundVeh = v;
+      if (v) {
+        const [c, hist] = await Promise.all([v.customerId ? db.get('customers', v.customerId) : null, db.find('orders', [['vehicleId', '==', v.id]])]);
+        if (my !== seq) return;
+        foundOwner = c;
+        ['merk', 'tipe', 'tahun', 'warna'].forEach((k) => (f[k].value = v[k] || ''));
+        if (c) { f.nama.value = c.nama; f.hp.value = c.hp || ''; }
+        const last = hist.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))[0];
+        hint.className = 'hint ok';
+        hint.innerHTML = `Kendaraan terdaftar${c ? ` milik <b>${esc(c.nama)}</b>` : ''} · ${hist.length}× servis.${last ? ` Terakhir ${fmtDate(last.createdAt)} (${last.km ? num(last.km) + ' km' : '-'}) — ${esc(last.keluhan || '')}` : ''}`;
+      } else { foundOwner = null; hint.className = 'hint'; hint.textContent = 'Kendaraan baru — akan didaftarkan otomatis.'; }
+    } catch (e) { hint.className = 'hint err'; hint.textContent = e.message; }
   };
-  const lookupCustomer = () => {
-    const c = f.hp.value && customers.find((x) => normHp(x.hp) === normHp(f.hp.value));
+  const lookupCustomer = async () => {
     const h = $('#custHint');
-    if (c && !f.vehicleId.value) { f.customerId.value = c.id; f.nama.value = c.nama; h.className = 'hint ok'; h.innerHTML = `Pelanggan terdaftar: <b>${esc(c.nama)}</b>`; }
-    else if (!f.vehicleId.value) { f.customerId.value = ''; h.textContent = ''; }
+    if (foundVeh) return;
+    try {
+      foundCust = f.hp.value ? await findCustomerByHp(f.hp.value) : null;
+      if (foundCust) { f.nama.value = foundCust.nama; h.className = 'hint ok'; h.innerHTML = `Pelanggan terdaftar: <b>${esc(foundCust.nama)}</b>`; }
+      else h.textContent = '';
+    } catch {}
   };
   f.nopol.addEventListener('change', lookupVehicle);
-  f.nopol.addEventListener('input', () => { if (vehicles.some((x) => normPlate(x.nopol) === normPlate(f.nopol.value))) lookupVehicle(); });
   f.hp.addEventListener('change', lookupCustomer);
   if (pre.nopol) lookupVehicle();
 
@@ -523,19 +696,18 @@ async function pageOrderNew() {
     btn.disabled = true;
     try {
       const d = formData(f);
-      const nopol = fmtPlate(d.nopol);
-      let veh = vehicles.find((x) => x.id === d.vehicleId);
+      const nopol = plateCanon(d.nopol);
+      const veh = foundVeh && normPlate(foundVeh.nopol) === normPlate(nopol) ? foundVeh : await findVehicle(nopol);
       // Tentukan pelanggan: cocokkan HP → pemilik kendaraan (nama sama) → buat baru
-      const nhp = normHp(d.hp);
-      let cust = (nhp && customers.find((c) => normHp(c.hp) === nhp))
-        || (veh && customers.find((c) => c.id === veh.customerId && c.nama.toLowerCase() === d.nama.toLowerCase()))
-        || (d.customerId && !veh && customers.find((c) => c.id === d.customerId));
+      let cust = (d.hp && (foundCust && normHp(foundCust.hp) === normHp(d.hp) ? foundCust : await findCustomerByHp(d.hp)))
+        || (veh && foundOwner && foundOwner.id === veh.customerId && foundOwner.nama.toLowerCase() === d.nama.toLowerCase() ? foundOwner : null);
       if (!cust) {
-        const id = await db.add('customers', { nama: d.nama, hp: d.hp, alamat: '' });
-        cust = { id, nama: d.nama, hp: d.hp };
-      } else if (!cust.hp && d.hp) await db.update('customers', cust.id, { hp: d.hp });
+        const cd = { nama: d.nama, hp: d.hp, alamat: '', ...custKeys(d) };
+        const id = await db.add('customers', cd);
+        cust = { id, ...cd };
+      } else if (!cust.hp && d.hp) await db.update('customers', cust.id, { hp: d.hp, hpKey: normHp(d.hp) });
 
-      const vdata = { nopol, merk: d.merk, tipe: d.tipe, tahun: d.tahun || '', warna: d.warna, customerId: cust.id, kmTerakhir: d.km || 0 };
+      const vdata = { nopol, nopolKey: normPlate(nopol), merk: d.merk, tipe: d.tipe, tahun: d.tahun || '', warna: d.warna, customerId: cust.id, kmTerakhir: d.km || 0 };
       let vehicleId = veh?.id;
       if (veh) await db.update('vehicles', veh.id, vdata);
       else vehicleId = await db.add('vehicles', vdata);
@@ -543,12 +715,13 @@ async function pageOrderNew() {
       const mech = mechanics.find((m) => m.id === d.mechanicId);
       const order = {
         no: genNo(), status: 'antri', customerId: cust.id, customerNama: cust.nama || d.nama, hp: d.hp || cust.hp || '',
-        vehicleId, nopol, kendaraan: `${d.merk} ${d.tipe}`.trim(), km: d.km || 0, keluhan: d.keluhan,
+        vehicleId, nopol, nopolKey: normPlate(nopol), kendaraan: `${d.merk} ${d.tipe}`.trim(), km: d.km || 0, keluhan: d.keluhan,
         mechanicId: mech?.id || '', mechanicNama: mech?.nama || '', estimasi: d.estimasi ? new Date(d.estimasi).toISOString() : '',
         items: [], diskon: 0, total: 0, stokDipotong: false, bookingId: pre.bookingId || '', dibuatOleh: S.staff?.nama || S.user.email,
       };
       const id = await db.add('orders', order);
       if (pre.bookingId) await db.update('bookings', pre.bookingId, { status: 'diproses', orderId: id });
+      audit('Buat work order', `${order.no} · ${nopol}`, `${order.customerNama} — ${d.keluhan}`);
       toast('Work order dibuat');
       refreshBadges();
       location.hash = '#order/' + id;
@@ -683,15 +856,16 @@ async function pageOrder(id) {
       const m = mechanics.find((x) => x.id === e.target.value);
       o.mechanicId = m?.id || ''; o.mechanicNama = m?.nama || '';
       await db.update('orders', id, { mechanicId: o.mechanicId, mechanicNama: o.mechanicNama });
+      audit('Ganti mekanik WO', `${o.no} · ${o.nopol}`, o.mechanicNama || '(kosong)');
       toast('Mekanik diperbarui');
     });
-    $('#diskon')?.addEventListener('change', async (e) => { o.diskon = Math.max(0, Number(e.target.value) || 0); await persistItems(); draw(); });
+    $('#diskon')?.addEventListener('change', async (e) => { const old = Number(o.diskon) || 0; const nv = Math.max(0, Number(e.target.value) || 0); if (nv === old) return; o.diskon = nv; await persistItems(); audit('Ubah diskon', `${o.no} · ${o.nopol}`, `${rp(old)} → ${rp(o.diskon)}`); draw(); });
     $('#addJasa')?.addEventListener('click', openJasa);
     $('#addPart')?.addEventListener('click', openPart);
     $('#btnEditInfo')?.addEventListener('click', editInfo);
-    $$('[data-qty]').forEach((inp) => inp.addEventListener('change', async () => { o.items[+inp.dataset.qty].qty = Math.max(1, Number(inp.value) || 1); await persistItems(); draw(); }));
-    $$('[data-price]').forEach((inp) => inp.addEventListener('change', async () => { o.items[+inp.dataset.price].harga = Math.max(0, Number(inp.value) || 0); await persistItems(); draw(); }));
-    $$('[data-rm]').forEach((b) => b.addEventListener('click', async () => { o.items.splice(+b.dataset.rm, 1); await persistItems(); draw(); }));
+    $$('[data-qty]').forEach((inp) => inp.addEventListener('change', async () => { const it = o.items[+inp.dataset.qty], old = it.qty; const nv = Math.max(1, Number(inp.value) || 1); if (nv === old) return; it.qty = nv; await persistItems(); audit('Ubah qty item', `${o.no} · ${o.nopol}`, `${it.nama}: ${old} → ${it.qty}`); draw(); }));
+    $$('[data-price]').forEach((inp) => inp.addEventListener('change', async () => { const it = o.items[+inp.dataset.price], old = it.harga; const nv = Math.max(0, Number(inp.value) || 0); if (nv === old) return; it.harga = nv; await persistItems(); audit('Ubah harga item', `${o.no} · ${o.nopol}`, `${it.nama}: ${rp(old)} → ${rp(it.harga)}`); draw(); }));
+    $$('[data-rm]').forEach((b) => b.addEventListener('click', async () => { const [it] = o.items.splice(+b.dataset.rm, 1); await persistItems(); audit('Hapus item WO', `${o.no} · ${o.nopol}`, `${it.nama} x${it.qty} @ ${rp(it.harga)}`); draw(); }));
     $$('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act, b)));
   }
 
@@ -721,8 +895,12 @@ async function pageOrder(id) {
       else if (a === 'wa') { window.open(waLink(o.hp, waMessage(o)), '_blank', 'noopener'); }
       else if (a === 'delete') {
         if (!(await confirmBox(`Hapus permanen ${o.no}? Tindakan ini tidak bisa dibatalkan.`, 'Hapus', true))) return draw();
-        await restore(); if (o.receiptId) await db.remove('receipts', o.receiptId).catch(() => {}); await db.remove('orders', id); toast('Work order dihapus'); refreshBadges(); location.hash = '#servis'; return;
+        await restore(); if (o.receiptId) await db.remove('receipts', o.receiptId).catch(() => {}); await db.remove('orders', id);
+        audit('Hapus work order', `${o.no} · ${o.nopol}`, `Status ${o.status} · total ${rp(o.total)} · ${o.customerNama} · item: ${(o.items || []).map((i) => i.nama + ' x' + i.qty).join(', ')}`);
+        toast('Work order dihapus'); refreshBadges(); location.hash = '#servis'; return;
       }
+      const LBL = { start: 'Mulai kerjakan WO', finish: 'Tandai WO selesai (stok dipotong)', reopen: 'Buka kembali WO (stok dikembalikan)', cancel: 'Batalkan WO', reactivate: 'Aktifkan lagi WO', unpay: 'Batalkan pembayaran' };
+      if (LBL[a]) audit(LBL[a], `${o.no} · ${o.nopol}`, `Total ${rp(o.total)}`);
       draw();
     } catch (e) { toast(e.message, 'err'); draw(); }
   }
@@ -743,7 +921,7 @@ async function pageOrder(id) {
       },
       onSubmit: async (d) => {
         o.items.push({ type: 'jasa', refId: d.refId || '', nama: d.nama, qty: Math.max(1, d.qty || 1), harga: d.harga });
-        await persistItems(); draw(); toast('Jasa ditambahkan');
+        await persistItems(); audit('Tambah jasa ke WO', `${o.no} · ${o.nopol}`, `${d.nama} x${Math.max(1, d.qty || 1)} @ ${rp(d.harga)}`); draw(); toast('Jasa ditambahkan');
       },
     });
   }
@@ -777,7 +955,7 @@ async function pageOrder(id) {
         const ex = o.items.find((i) => i.type === 'part' && i.refId === p.id && i.harga === d.harga);
         if (ex) ex.qty += Math.max(1, d.qty || 1);
         else o.items.push({ type: 'part', refId: p.id, kode: p.kode || '', nama: p.nama, qty: Math.max(1, d.qty || 1), harga: d.harga });
-        await persistItems(); draw(); toast('Sparepart ditambahkan');
+        await persistItems(); audit('Tambah sparepart ke WO', `${o.no} · ${o.nopol}`, `${p.nama} x${Math.max(1, d.qty || 1)} @ ${rp(d.harga)}`); draw(); toast('Sparepart ditambahkan');
       },
     });
   }
@@ -795,6 +973,7 @@ async function pageOrder(id) {
         const patch = { km: d.km, keluhan: d.keluhan, catatan: d.catatan, estimasi: d.estimasi ? new Date(d.estimasi).toISOString() : '' };
         await db.update('orders', id, patch);
         if (o.vehicleId && d.km) db.update('vehicles', o.vehicleId, { kmTerakhir: d.km }).catch(() => {});
+        audit('Ubah info WO', `${o.no} · ${o.nopol}`, diffText(o, patch, ['km', 'keluhan', 'catatan'], { km: 'KM', keluhan: 'Keluhan', catatan: 'Catatan' }));
         Object.assign(o, patch); draw(); toast('Info diperbarui');
       },
     });
@@ -828,6 +1007,7 @@ async function pageOrder(id) {
         o.id = id;
         await ensureReceipt(o).catch((e) => console.error(e));
         draw();
+        audit('Terima pembayaran', `${o.no} · ${o.nopol}`, `${rp(total)} · ${d.metodeBayar} · dibayar ${rp(d.dibayar)}`);
         toast('Pembayaran tersimpan — LUNAS');
         setTimeout(() => receiptModal(o, true), 60);
       },
@@ -948,20 +1128,15 @@ async function pageBookings() {
   const url = new URL('booking.html', location.href).href;
   setTitle('Booking', `<button class="btn" id="cpLink">${icon('chat')}<span>Salin link booking</span></button>`);
   $('#cpLink').onclick = () => { navigator.clipboard?.writeText(url); toast('Link booking disalin: ' + url); };
-  const list = (await db.list('bookings')).sort((a, b) => (a.tanggal + a.jam).localeCompare(b.tanggal + b.jam));
-  setBadge('booking', list.filter((b) => b.status === 'baru').length);
-  let tab = 'aktif';
-  const TABS = [['aktif', 'Perlu tindakan'], ['diproses', 'Diproses'], ['ditolak', 'Ditolak'], ['semua', 'Semua']];
-  const match = (b, t) => t === 'semua' || (t === 'aktif' ? ['baru', 'dikonfirmasi'].includes(b.status) : b.status === t);
-  view.innerHTML = `<div class="tabs" id="tabs"></div><div id="list" class="book-grid"></div>`;
+  // "Perlu tindakan" dibaca berdasarkan status (selalu sedikit); riwayat dibaca per periode tanggal booking
+  let tab = 'aktif', list = [], hist = null, histKey = '';
+  const act = await db.find('bookings', [['status', 'in', ['baru', 'dikonfirmasi']]]);
+  list = act.sort((a, b) => (a.tanggal + a.jam).localeCompare(b.tanggal + b.jam));
+  view.innerHTML = `<div class="tabs" id="tabs"></div><div id="per" hidden>${periodPicker('today')}</div><div id="list" class="book-grid"></div>`;
 
-  const draw = () => {
-    $('#tabs').innerHTML = TABS.map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}<span>${list.filter((b) => match(b, k)).length}</span></button>`).join('');
-    const rows = list.filter((b) => match(b, tab));
-    if (tab !== 'aktif') rows.reverse();
-    $('#list').innerHTML = rows.length ? rows.map((b) => `
+  const card = (b) => `
       <article class="card book ${b.tanggal === today() ? 'is-today' : ''}">
-        <div class="book-top"><div class="book-date"><b>${new Date(b.tanggal + 'T00:00:00').getDate() || '-'}</b><span>${b.tanggal ? new Date(b.tanggal + 'T00:00:00').toLocaleDateString('id-ID', { month: 'short' }) : ''}</span><small>${esc(b.jam || '')}</small></div>
+        <div class="book-top"><div class="book-date"><b>${new Date(b.tanggal + 'T00:00:00').getDate() || '-'}</b><span>${b.tanggal ? new Date(b.tanggal + 'T00:00:00').toLocaleDateString('id-ID', { month: 'short', year: '2-digit' }) : ''}</span><small>${esc(b.jam || '')}</small></div>
           <div class="book-who"><b>${esc(b.nama)}</b><small>${esc(b.hp)}</small>${plate(b.nopol)} <small>${esc(b.kendaraan || '')}</small></div>${chip(b.status, BOOK_STATUS)}</div>
         <p class="book-kel">${esc(b.keluhan || '-')}</p>
         <div class="muted small">Masuk ${timeAgo(b.createdAt)}${b.tanggal === today() ? ' · <b class="low">Jadwal hari ini</b>' : ''}</div>
@@ -973,22 +1148,45 @@ async function pageBookings() {
           ${b.orderId ? `<a class="btn sm ghost" href="#order/${b.orderId}">Lihat WO</a>` : ''}
           ${isAdmin() ? `<button class="icon-btn" data-a="del" data-id="${b.id}" title="Hapus">${icon('trash')}</button>` : ''}
         </div>
-      </article>`).join('') : empty('Tidak ada booking di sini.');
+      </article>`;
+  const draw = async () => {
+    $('#tabs').innerHTML = `<button data-tab="aktif" class="${tab === 'aktif' ? 'on' : ''}">Perlu tindakan<span>${list.length}</span></button><button data-tab="riwayat" class="${tab === 'riwayat' ? 'on' : ''}">Riwayat</button>`;
+    $('#per').hidden = tab !== 'riwayat';
+    let rows = list;
+    if (tab === 'riwayat') {
+      const from = $('#dFrom').value, to = $('#dTo').value, key = from + to;
+      if (key !== histKey) {
+        $('#list').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+        try { hist = await db.find('bookings', [['tanggal', '>=', from], ['tanggal', '<=', to]]); histKey = key; }
+        catch (e) { $('#list').innerHTML = errHTML(e); return; }
+      }
+      rows = [...hist].sort((a, b) => (b.tanggal + b.jam).localeCompare(a.tanggal + a.jam));
+    }
+    $('#list').innerHTML = rows.length ? rows.map(card).join('') : empty(tab === 'aktif' ? 'Tidak ada booking yang perlu ditindaklanjuti.' : 'Tidak ada booking pada periode ini.');
   };
   $('#tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; draw(); } };
   $('#list').onclick = async (e) => {
     const btn = e.target.closest('button[data-a]');
     if (!btn) return;
-    const b = list.find((x) => x.id === btn.dataset.id);
+    const b = list.find((x) => x.id === btn.dataset.id) || hist?.find((x) => x.id === btn.dataset.id);
     try {
       if (btn.dataset.a === 'wo') { S.prefill = { ...b, bookingId: b.id }; location.hash = '#servis-baru'; return; }
-      if (btn.dataset.a === 'ok') { await db.update('bookings', b.id, { status: 'dikonfirmasi' }); b.status = 'dikonfirmasi'; toast('Booking dikonfirmasi'); }
-      if (btn.dataset.a === 'no') { if (!(await confirmBox('Tolak booking ini?', 'Tolak', true))) return; await db.update('bookings', b.id, { status: 'ditolak' }); b.status = 'ditolak'; }
-      if (btn.dataset.a === 'del') { if (!(await confirmBox('Hapus booking ini?', 'Hapus', true))) return; await db.remove('bookings', b.id); list.splice(list.indexOf(b), 1); }
+      if (btn.dataset.a === 'ok') { await db.update('bookings', b.id, { status: 'dikonfirmasi' }); b.status = 'dikonfirmasi'; audit('Konfirmasi booking', `${b.nama} · ${b.nopol}`, `${b.tanggal} ${b.jam}`); toast('Booking dikonfirmasi'); }
+      if (btn.dataset.a === 'no') {
+        if (!(await confirmBox('Tolak booking ini?', 'Tolak', true))) return;
+        await db.update('bookings', b.id, { status: 'ditolak' }); b.status = 'ditolak'; list = list.filter((x) => x !== b);
+        audit('Tolak booking', `${b.nama} · ${b.nopol}`, `${b.tanggal} ${b.jam}`);
+      }
+      if (btn.dataset.a === 'del') {
+        if (!(await confirmBox('Hapus booking ini?', 'Hapus', true))) return;
+        await db.remove('bookings', b.id); list = list.filter((x) => x !== b); if (hist) hist = hist.filter((x) => x !== b);
+        audit('Hapus booking', `${b.nama} · ${b.nopol}`, `${b.tanggal} ${b.jam}`);
+      }
       setBadge('booking', list.filter((x) => x.status === 'baru').length);
       draw();
     } catch (err) { toast(err.message, 'err'); }
   };
+  bindPeriod(() => { histKey = ''; draw(); });
   draw();
 }
 
@@ -1009,43 +1207,63 @@ const VEHICLE_FIELDS = [
   { name: 'noRangka', label: 'No. Rangka (opsional)' },
 ];
 
+// Pencarian pelanggan tanpa membaca seluruh data: no. polisi, no. HP, atau awalan nama
+async function searchCustomers(q) {
+  q = q.trim();
+  const found = new Map();
+  const add = (arr) => arr.forEach((c) => found.set(c.id, c));
+  const jobs = [];
+  if (normPlate(q).length >= 4) jobs.push(findVehicle(q).then(async (v) => { if (v?.customerId) { const c = await db.get('customers', v.customerId); if (c) add([c]); } }));
+  if (normHp(q).length >= 9) jobs.push(findCustomerByHp(q).then((c) => c && add([c])));
+  if (/[a-z]/i.test(q)) {
+    const lo = q.toLowerCase(), title = lo.replace(/\b\w/g, (x) => x.toUpperCase());
+    jobs.push(db.find('customers', [['namaKey', '>=', lo], ['namaKey', '<=', lo + '']], { limit: 30 }).then(add));
+    jobs.push(db.find('customers', [['nama', '>=', title], ['nama', '<=', title + '']], { limit: 30 }).then(add));
+  }
+  await Promise.all(jobs);
+  return [...found.values()];
+}
+async function vehiclesOf(ids) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += 30) { const ch = ids.slice(i, i + 30); if (ch.length) out.push(...(await db.find('vehicles', [['customerId', 'in', ch]]))); }
+  return out;
+}
+
 async function pageCustomers(id) {
   if (id) return pageCustomer(id);
   setTitle('Pelanggan', `<button class="btn primary" id="btnAdd">${icon('plus')}<span>Pelanggan</span></button>`);
-  const [cs, vs, os] = await Promise.all([db.list('customers'), db.list('vehicles'), db.list('orders')]);
-  const rows = cs.map((c) => {
-    const vv = vs.filter((v) => v.customerId === c.id);
-    const oo = os.filter((o) => o.customerId === c.id && o.status !== 'batal');
-    return { ...c, vv, n: oo.length, spent: sum(oo.filter((o) => o.status === 'lunas'), (o) => o.total), last: oo.map((o) => o.createdAt).sort().pop() };
-  }).sort((a, b) => (b.last || '').localeCompare(a.last || '') || a.nama.localeCompare(b.nama));
-
-  view.innerHTML = `<div class="toolbar"><div class="search">${icon('search')}<input id="q" type="search" placeholder="Cari nama, HP, atau no. polisi…"></div><span class="muted small">${rows.length} pelanggan</span></div><div class="card flush" id="list"></div>`;
-  const draw = () => {
-    const q = $('#q').value.trim().toLowerCase();
-    const qp = normPlate(q);
-    const f = rows.filter((c) => !q || c.nama.toLowerCase().includes(q) || (c.hp || '').includes(q) || (qp && c.vv.some((v) => normPlate(v.nopol).includes(qp))));
-    $('#list').innerHTML = f.length ? table([
+  view.innerHTML = `<form class="toolbar" id="fq"><div class="search">${icon('search')}<input id="q" type="search" placeholder="Cari nama, no. HP, atau no. polisi…" enterkeyhint="search"></div>
+    <button class="btn" type="submit">Cari</button><span class="muted small" id="info"></span></form><div class="card flush" id="list"><div class="loading"><div class="spinner"></div></div></div>`;
+  const render = async (rows, info) => {
+    const vs = await vehiclesOf(rows.map((c) => c.id));
+    $('#info').textContent = info;
+    $('#list').innerHTML = rows.length ? table([
       { label: 'Nama', render: (c) => `<b>${esc(c.nama)}</b><div class="muted small">${esc(c.hp || '-')}</div>` },
-      { label: 'Kendaraan', render: (c) => c.vv.map((v) => plate(v.nopol)).join(' ') || '<span class="muted">-</span>' },
-      { label: 'Kunjungan', cls: 'r', render: (c) => num(c.n) },
-      { label: 'Total belanja', cls: 'r', render: (c) => rp(c.spent) },
-      { label: 'Terakhir', render: (c) => (c.last ? fmtDate(c.last) : '-') },
-    ], f, { rowHref: (c) => `#pelanggan/${c.id}` }) : empty('Pelanggan tidak ditemukan.');
+      { label: 'Kendaraan', render: (c) => vs.filter((v) => v.customerId === c.id).map((v) => plate(v.nopol)).join(' ') || '<span class="muted">-</span>' },
+      { label: 'Terdaftar', render: (c) => fmtDate(c.createdAt) },
+    ], rows, { rowHref: (c) => `#pelanggan/${c.id}` }) : empty('Pelanggan tidak ditemukan. Coba no. polisi lengkap atau no. HP.');
   };
-  $('#q').oninput = draw;
+  const recent = async () => render(await db.find('customers', [], { orderBy: 'createdAt', desc: true, limit: 50 }), '50 pelanggan terbaru');
+  $('#fq').onsubmit = async (e) => {
+    e.preventDefault();
+    const q = $('#q').value.trim();
+    $('#list').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+    try { if (!q) return await recent(); const r = await searchCustomers(q); await render(r, `${r.length} hasil untuk "${q}"`); }
+    catch (err) { $('#list').innerHTML = errHTML(err); }
+  };
+  $('#q').addEventListener('search', () => { if (!$('#q').value) recent(); });
   $('#btnAdd').onclick = () => modal({
     title: 'Tambah Pelanggan', body: fieldsHTML(CUSTOMER_FIELDS),
-    onSubmit: async (d) => { const nid = await db.add('customers', d); toast('Pelanggan ditambahkan'); location.hash = '#pelanggan/' + nid; },
+    onSubmit: async (d) => { const nid = await db.add('customers', { ...d, ...custKeys(d) }); audit('Tambah pelanggan', d.nama, d.hp); toast('Pelanggan ditambahkan'); location.hash = '#pelanggan/' + nid; },
   });
-  draw();
+  try { await recent(); } catch (e) { $('#list').innerHTML = errHTML(e); }
 }
 
 async function pageCustomer(id) {
-  const [c, vs, os] = await Promise.all([db.get('customers', id), db.list('vehicles'), db.list('orders')]);
+  const [c, vv, oRaw] = await Promise.all([db.get('customers', id), db.find('vehicles', [['customerId', '==', id]]), db.find('orders', [['customerId', '==', id]])]);
   if (!c) { setTitle('Pelanggan'); view.innerHTML = empty('Pelanggan tidak ditemukan.'); return; }
   setTitle(c.nama, `<a class="btn ghost" href="#pelanggan">${icon('back')}<span>Kembali</span></a>`);
-  const vv = vs.filter((v) => v.customerId === id);
-  const oo = os.filter((o) => o.customerId === id).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const oo = oRaw.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
   view.innerHTML = `
   <div class="cols">
     <div class="stack">
@@ -1074,20 +1292,30 @@ async function pageCustomer(id) {
     </section>
   </div>`;
 
-  $('#edC').onclick = () => modal({ title: 'Ubah Pelanggan', body: fieldsHTML(CUSTOMER_FIELDS, c), onSubmit: async (d) => { await db.update('customers', id, d); toast('Tersimpan'); pageCustomer(id); } });
+  $('#edC').onclick = () => modal({
+    title: 'Ubah Pelanggan', body: fieldsHTML(CUSTOMER_FIELDS, c),
+    onSubmit: async (d) => {
+      await db.update('customers', id, { ...d, ...custKeys(d) });
+      audit('Ubah pelanggan', c.nama, diffText(c, d, ['nama', 'hp', 'alamat'], { nama: 'Nama', hp: 'HP', alamat: 'Alamat' }));
+      toast('Tersimpan'); pageCustomer(id);
+    },
+  });
   $('#delC') && ($('#delC').onclick = async () => {
     if (oo.length && !isSuper()) return toast('Pelanggan memiliki riwayat servis. Hanya Management yang dapat menghapusnya.', 'err');
     if (!(await confirmBox(`Hapus pelanggan ${c.nama} beserta kendaraannya?${oo.length ? ' Riwayat servis tetap tersimpan.' : ''}`, 'Hapus', true))) return;
     for (const v of vv) await db.remove('vehicles', v.id);
-    await db.remove('customers', id); toast('Pelanggan dihapus'); location.hash = '#pelanggan';
+    await db.remove('customers', id);
+    audit('Hapus pelanggan', c.nama, `${c.hp || ''} · ${vv.map((v) => v.nopol).join(', ')} · ${oo.length} riwayat servis`);
+    toast('Pelanggan dihapus'); location.hash = '#pelanggan';
   });
   const vForm = (v) => modal({
     title: v ? 'Ubah Kendaraan' : 'Tambah Kendaraan', body: fieldsHTML(VEHICLE_FIELDS, v || {}),
     onSubmit: async (d) => {
-      d.nopol = fmtPlate(d.nopol);
-      const dup = vs.find((x) => normPlate(x.nopol) === normPlate(d.nopol) && x.id !== v?.id);
-      if (dup) { toast('No. polisi sudah terdaftar', 'err'); return false; }
-      if (v) await db.update('vehicles', v.id, d); else await db.add('vehicles', { ...d, customerId: id });
+      d.nopol = plateCanon(d.nopol); d.nopolKey = normPlate(d.nopol);
+      const dup = await findVehicle(d.nopol);
+      if (dup && dup.id !== v?.id) { toast('No. polisi sudah terdaftar', 'err'); return false; }
+      if (v) { await db.update('vehicles', v.id, d); audit('Ubah kendaraan', d.nopol, diffText(v, d, ['nopol', 'merk', 'tipe', 'tahun', 'warna'])); }
+      else { await db.add('vehicles', { ...d, customerId: id }); audit('Tambah kendaraan', d.nopol, c.nama); }
       toast('Tersimpan'); pageCustomer(id);
     },
   });
@@ -1096,7 +1324,7 @@ async function pageCustomer(id) {
   $$('[data-dv]').forEach((b) => (b.onclick = async () => {
     const v = vv.find((x) => x.id === b.dataset.dv);
     if (!(await confirmBox(`Hapus kendaraan ${v.nopol}?`, 'Hapus', true))) return;
-    await db.remove('vehicles', v.id); pageCustomer(id);
+    await db.remove('vehicles', v.id); audit('Hapus kendaraan', v.nopol, c.nama); pageCustomer(id);
   }));
 }
 
@@ -1126,10 +1354,12 @@ async function crudPage(cfg) {
   const openForm = (row) => modal({
     title: (row ? 'Ubah ' : 'Tambah ') + newLabel, body: fieldsHTML(fields, row || {}),
     onSubmit: async (d) => {
+      const before = row ? { ...row } : null;
       if (cfg.beforeSave) d = cfg.beforeSave(d, row);
       if (cfg.save) { const id = await cfg.save(d, row); if (row) Object.assign(row, d); else rows.push({ id, ...d }); }
       else if (row) { await db.update(col, row.id, d); Object.assign(row, d); }
       else { const id = await db.add(col, d); rows.push({ id, ...d }); }
+      audit((row ? 'Ubah ' : 'Tambah ') + newLabel.toLowerCase(), d.nama || d.kode || '', row ? diffText(before, d, fields.map((f) => f.name), Object.fromEntries(fields.map((f) => [f.name, f.label]))) : '');
       draw(); toast('Tersimpan');
     },
   });
@@ -1144,7 +1374,7 @@ async function crudPage(cfg) {
     if (b.dataset.edit) openForm(row);
     else if (b.dataset.del) {
       if (!(await confirmBox(`Hapus "${row.nama}"?`, 'Hapus', true))) return;
-      await db.remove(col, row.id); if (cfg.afterRemove) await cfg.afterRemove(row); rows.splice(rows.indexOf(row), 1); draw(); toast('Dihapus');
+      await db.remove(col, row.id); if (cfg.afterRemove) await cfg.afterRemove(row); rows.splice(rows.indexOf(row), 1); audit('Hapus ' + newLabel.toLowerCase(), row.nama || ''); draw(); toast('Dihapus');
     } else actions.find((a) => a.key === b.dataset.act)?.run(row, draw);
   };
   draw();
@@ -1218,6 +1448,7 @@ function pageParts() {
           await db.add('stockLogs', { partId: p.id, nama: p.nama, qty: d.qty, hargaBeli: d.hargaBeli || p.hargaBeli || 0, supplier: d.supplier, oleh: S.staff?.nama || '' });
           const biaya = d.qty * (d.hargaBeli || Number(p.hargaBeli) || 0);
           if (d.catat && biaya > 0) await db.add('expenses', { olehUid: S.user.uid, tanggal: today(), kategori: 'Pembelian Sparepart', jumlah: biaya, metode: 'Tunai', keterangan: `Stok ${p.nama} +${d.qty}${d.supplier ? ' — ' + d.supplier : ''}`, partId: p.id, oleh: S.staff?.nama || '' });
+          audit('Tambah stok', p.nama, `${num(p.stok)} → ${num((Number(p.stok) || 0) + d.qty)} (+${d.qty})${d.supplier ? ' · ' + d.supplier : ''}`);
           p.stok = (Number(p.stok) || 0) + d.qty; draw(); toast(`Stok ${p.nama} +${d.qty}${d.catat && biaya > 0 ? ' · pengeluaran ' + rp(biaya) + ' dicatat' : ''}`);
         },
       }),
@@ -1267,6 +1498,7 @@ function pageMechanics() {
             onSubmit: async () => {
               await db.remove('staff', m.loginUid).catch(() => {});
               await db.update('mechanics', m.id, { loginUid: '', loginEmail: '' });
+              audit('Cabut login mekanik', m.nama, m.loginEmail || '');
               m.loginUid = ''; m.loginEmail = ''; draw(); toast('Akses login dicabut');
             },
           });
@@ -1283,6 +1515,7 @@ function pageMechanics() {
               await db.set('staff', uid, { nama: m.nama, email: d.email, role: 'mekanik', mechanicId: m.id });
               await db.update('mechanics', m.id, { loginUid: uid, loginEmail: d.email });
               m.loginUid = uid; m.loginEmail = d.email; draw();
+              audit('Buat login mekanik', m.nama, d.email);
               toast('Login mekanik dibuat: ' + d.email);
             } catch (err) {
               if (/email-already-in-use/.test(err.code || err.message)) { toast('Email sudah dipakai akun lain.', 'err'); return false; }
@@ -1318,12 +1551,20 @@ function komisiSnapshot(o, m) {
 // Pakai snapshot saat pembayaran (agar riwayat tidak berubah jika persentase diganti); jika belum ada, hitung dari persentase sekarang
 const komisiOf = (o, mechMap) => (o.komisi && o.komisi.mechanicId === o.mechanicId ? o.komisi : komisiSnapshot(o, mechMap[o.mechanicId]));
 
-function periodPicker() {
+// Pemilih periode. Data hanya dibaca dari server untuk periode yang dipilih (hemat kuota).
+function periodPicker(def = 'today') {
   const t = today();
-  return `<div class="toolbar wrap">
-      <label class="field inline"><span>Dari</span><input type="date" id="dFrom" value="${t.slice(0, 8)}01"></label>
-      <label class="field inline"><span>Sampai</span><input type="date" id="dTo" value="${t}"></label>
-      <div class="seg" id="quick"><button data-q="7">7 hari</button><button data-q="month" class="on">Bulan ini</button><button data-q="last">Bulan lalu</button></div>
+  const d = new Date();
+  const ranges = {
+    today: [t, t], '7': [addDays(t, -6), t], month: [t.slice(0, 8) + '01', t],
+    last: [dayKey(new Date(d.getFullYear(), d.getMonth() - 1, 1).toISOString()), dayKey(new Date(d.getFullYear(), d.getMonth(), 0).toISOString())],
+  };
+  const [f0, t0] = ranges[def] || ranges.today;
+  const btn = (k, l) => `<button type="button" data-q="${k}" class="${k === def ? 'on' : ''}">${l}</button>`;
+  return `<div class="toolbar wrap period">
+      <div class="seg" id="quick">${btn('today', 'Hari ini')}${btn('7', '7 hari')}${btn('month', 'Bulan ini')}${btn('last', 'Bulan lalu')}</div>
+      <label class="field inline"><span>Dari</span><input type="date" id="dFrom" value="${f0}" max="${t}"></label>
+      <label class="field inline"><span>Sampai</span><input type="date" id="dTo" value="${t0}"></label>
     </div>`;
 }
 function bindPeriod(draw) {
@@ -1333,6 +1574,7 @@ function bindPeriod(draw) {
     if (!b) return;
     $$('#quick button').forEach((x) => x.classList.toggle('on', x === b));
     const d = new Date();
+    if (b.dataset.q === 'today') { $('#dFrom').value = t; $('#dTo').value = t; }
     if (b.dataset.q === '7') { $('#dFrom').value = addDays(t, -6); $('#dTo').value = t; }
     if (b.dataset.q === 'month') { $('#dFrom').value = t.slice(0, 8) + '01'; $('#dTo').value = t; }
     if (b.dataset.q === 'last') {
@@ -1341,7 +1583,10 @@ function bindPeriod(draw) {
     }
     draw();
   };
-  $('#dFrom').onchange = $('#dTo').onchange = () => { $$('#quick button').forEach((x) => x.classList.remove('on')); draw(); };
+  $('#dFrom').onchange = $('#dTo').onchange = () => {
+    if ($('#dTo').value < $('#dFrom').value) $('#dTo').value = $('#dFrom').value;
+    $$('#quick button').forEach((x) => x.classList.remove('on')); draw();
+  };
 }
 
 /* =========================================================
@@ -1362,14 +1607,23 @@ const EXP_FIELDS = [
 async function pageExpenses() {
   setTitle('Pengeluaran', `<button class="btn primary" id="btnAdd">${icon('plus')}<span>Pengeluaran</span></button>`);
   // Kasir hanya melihat pengeluaran yang ia catat sendiri
-  const [rows, mechanics] = await Promise.all([isAdmin() ? db.list('expenses') : db.query('expenses', 'olehUid', S.user.uid), db.list('mechanics')]);
+  const mechanics = await db.list('mechanics');
+  let rows = [], loadedKey = '';
+  const own = isAdmin() ? null : await db.query('expenses', 'olehUid', S.user.uid);
+  const load = async () => {
+    const from = $('#dFrom').value, to = $('#dTo').value;
+    if (loadedKey === from + to) return;
+    rows = own || await db.find('expenses', [['tanggal', '>=', from], ['tanggal', '<=', to]]);
+    loadedKey = from + to;
+  };
   const fields = [...EXP_FIELDS, ...(isAdmin() ? [{ name: 'mechanicId', label: 'Untuk mekanik (gaji/komisi, opsional)', type: 'select', full: true, options: [['', '— Bukan pembayaran mekanik —'], ...mechanics.map((m) => [m.id, m.nama])] }] : [])];
-  view.innerHTML = periodPicker() + `
+  view.innerHTML = periodPicker('today') + `
     <div class="toolbar"><div class="search">${icon('search')}<input id="q" type="search" placeholder="Cari keterangan…"></div>
       <select id="fCat" class="inline-select"><option value="">Semua kategori</option>${EXP_CATS.map((c) => `<option>${esc(c)}</option>`).join('')}</select></div>
     <div id="sum"></div><div class="card flush" id="list"></div>`;
 
-  const draw = () => {
+  const draw = async () => {
+    try { await load(); } catch (e) { $('#list').innerHTML = errHTML(e); return; }
     const from = $('#dFrom').value, to = $('#dTo').value, q = $('#q').value.trim().toLowerCase(), cat = $('#fCat').value;
     const inRange = rows.filter((e) => e.tanggal >= from && e.tanggal <= to);
     const f = inRange.filter((e) => (!cat || e.kategori === cat) && (!q || `${e.keterangan} ${e.kategori}`.toLowerCase().includes(q)))
@@ -1399,6 +1653,7 @@ async function pageExpenses() {
       if (d.mechanicId !== undefined) d.mechanicNama = mechanics.find((m) => m.id === d.mechanicId)?.nama || '';
       if (row) { await db.update('expenses', row.id, d); Object.assign(row, d); }
       else { const rec = { ...d, oleh: S.staff?.nama || '', olehUid: S.user.uid }; const id = await db.add('expenses', rec); rows.push({ id, ...rec, createdAt: nowISO() }); }
+      audit(row ? 'Ubah pengeluaran' : 'Catat pengeluaran', `${d.kategori} · ${rp(d.jumlah)}`, row ? diffText(row, d, ['tanggal', 'kategori', 'jumlah', 'keterangan']) : d.keterangan || '');
       draw(); toast('Pengeluaran tersimpan');
     },
   });
@@ -1409,7 +1664,7 @@ async function pageExpenses() {
     const row = rows.find((r) => r.id === (b.dataset.edit || b.dataset.del)); if (!row) return;
     if (b.dataset.edit) openForm(row);
     else if (await confirmBox(`Hapus pengeluaran ${rp(row.jumlah)} (${row.kategori})?`, 'Hapus', true)) {
-      await db.remove('expenses', row.id); rows.splice(rows.indexOf(row), 1); draw(); toast('Dihapus');
+      await db.remove('expenses', row.id); rows.splice(rows.indexOf(row), 1); audit('Hapus pengeluaran', `${row.kategori} · ${rp(row.jumlah)}`, `${row.tanggal} · ${row.keterangan || ''}`); draw(); toast('Dihapus');
     }
   };
   bindPeriod(draw);
@@ -1422,12 +1677,18 @@ async function pageExpenses() {
 async function pageKomisi() {
   if (!isAdmin()) { setTitle('Komisi Mekanik'); view.innerHTML = empty('Halaman ini khusus admin.'); return; }
   setTitle('Komisi Mekanik', `<a class="btn" href="#mekanik">${icon('user')}<span>Atur persentase</span></a>`);
-  const [orders, mechanics, expenses] = await Promise.all([db.list('orders'), db.list('mechanics'), db.list('expenses')]);
+  const [mechanics, expenses] = await Promise.all([db.list('mechanics'), db.find('expenses', [['kategori', '==', 'Komisi Mekanik']])]);
   const mechMap = Object.fromEntries(mechanics.map((m) => [m.id, m]));
-  view.innerHTML = periodPicker() + '<div id="kom"></div>';
-  let data = [];
+  view.innerHTML = periodPicker('month') + '<div id="kom"></div>';
+  let data = [], orders = [], loadedKey = '';
 
-  const draw = () => {
+  const draw = async () => {
+    const f0 = $('#dFrom').value, t0 = $('#dTo').value;
+    if (loadedKey !== f0 + t0) {
+      $('#kom').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+      try { const [a0, a1] = rangeISO(f0, t0); orders = await db.find('orders', [['paidAt', '>=', a0], ['paidAt', '<=', a1]]); loadedKey = f0 + t0; }
+      catch (e) { $('#kom').innerHTML = errHTML(e); return; }
+    }
     const from = $('#dFrom').value, to = $('#dTo').value;
     const paid = orders.filter((o) => o.status === 'lunas' && o.mechanicId && dayKey(o.paidAt) >= from && dayKey(o.paidAt) <= to);
     data = mechanics.map((m) => {
@@ -1501,6 +1762,7 @@ async function pageKomisi() {
           const exp = { ...d, olehUid: S.user.uid, kategori: 'Komisi Mekanik', mechanicId: r.m.id, mechanicNama: r.m.nama, periodeFrom: from, periodeTo: to, oleh: S.staff?.nama || '' };
           const id = await db.add('expenses', exp);
           expenses.push({ id, ...exp });
+          audit('Bayar komisi mekanik', r.m.nama, `${rp(d.jumlah)} · periode ${from} s/d ${to}`);
           draw(); toast(`Komisi ${r.m.nama} ${rp(d.jumlah)} dibayar & dicatat`);
         },
       });
@@ -1518,7 +1780,7 @@ function mechData(mech, from, to, orders, expenses) {
   const mm = { [mech.id]: mech };
   const inRange = (iso) => { const k = dayKey(iso); return k >= from && k <= to; };
   const lunas = orders.filter((o) => o.status === 'lunas' && inRange(o.paidAt));
-  const shown = orders.filter((o) => o.status !== 'batal' && inRange(o.paidAt || o.selesaiAt || o.createdAt))
+  const shown = orders.filter((o) => o.status !== 'batal' && (inRange(o.createdAt) || inRange(o.paidAt)))
     .sort((a, b) => (a.paidAt || a.createdAt || '').localeCompare(b.paidAt || b.createdAt || ''));
   const rows = shown.map((o) => {
     const k = komisiOf(o, mm);
@@ -1577,8 +1839,14 @@ async function pageMekHome() {
   const jam = new Date().getHours();
   view.innerHTML = `<div class="greet"><h2>${jam < 11 ? 'Selamat pagi' : jam < 15 ? 'Selamat siang' : jam < 18 ? 'Selamat sore' : 'Selamat malam'}, ${esc(mech.nama.split(' ')[0])}</h2>
     <p class="muted">${new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></div><div id="mh"><div class="loading"><div class="spinner"></div></div></div>`;
-  S.unsub = db.watch('orders', 'mechanicId', mech.id, (orders) => {
+  const [m0, m1] = rangeISO(first, t);
+  // Realtime hanya untuk pekerjaan aktif; transaksi lunas bulan ini dibaca per pembaruan
+  S.unsub = db.watchQ('orders', [['mechanicId', '==', mech.id], ['status', 'in', ACTIVE]], async (activeRows) => {
     const box = $('#mh'); if (!box) return;
+    let monthRows = [];
+    try { monthRows = await db.find('orders', [['mechanicId', '==', mech.id], ['paidAt', '>=', m0], ['paidAt', '<=', m1]]); }
+    catch (e) { box.innerHTML = errHTML(e); return; }
+    const orders = [...activeRows, ...monthRows.filter((o) => !activeRows.some((x) => x.id === o.id))];
     const d = mechData(mech, first, t, orders, []);
     const aktif = orders.filter((o) => ['antri', 'dikerjakan'].includes(o.status)).sort((a, b) => (a.status === 'dikerjakan' ? -1 : 1) - (b.status === 'dikerjakan' ? -1 : 1) || (a.createdAt || '').localeCompare(b.createdAt || ''));
     const siap = orders.filter((o) => o.status === 'selesai');
@@ -1600,13 +1868,13 @@ async function pageMekHome() {
         </section>
       </div>`;
     $$('[data-o]', box).forEach((b) => (b.onclick = () => mekOrderModal(orders.find((o) => o.id === b.dataset.o), mech)));
-  }, (e) => { const box = $('#mh'); if (box) box.innerHTML = `<div class="hint err">${esc(e.message)}</div>`; });
+  }, (e) => { const box = $('#mh'); if (box) box.innerHTML = errHTML(e); });
 }
 
 async function pageMekJobs() {
   const mech = await myMechanic();
   setTitle('Pekerjaan Saya', `<span class="live"><i></i>Live</span><button class="btn" id="pdfBtn">${icon('download')}<span>PDF</span></button>`);
-  view.innerHTML = periodPicker() + `<div class="tabs" id="tabs"></div><div class="card flush" id="list"><div class="loading"><div class="spinner"></div></div></div>`;
+  view.innerHTML = periodPicker('today') + `<div class="tabs" id="tabs"></div><div class="card flush" id="list"><div class="loading"><div class="spinner"></div></div></div>`;
   let orders = [], tab = 'semua';
   const TABS = [['semua', 'Semua'], ['aktif', 'Aktif'], ['selesai', 'Selesai'], ['lunas', 'Lunas']];
   const draw = () => {
@@ -1626,7 +1894,12 @@ async function pageMekJobs() {
     ], rows, { rowHref: (r) => '#pekerjaan/' + r.o.id }) + '<p class="muted small pad">* estimasi, komisi dihitung setelah servis lunas.</p>' : empty('Tidak ada pekerjaan pada periode ini.');
   };
   $('#tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; draw(); } };
-  bindPeriod(draw);
+  const sub = () => {
+    S.unsub?.();
+    const [a0, a1] = rangeISO($('#dFrom').value, $('#dTo').value);
+    S.unsub = db.watchQ('orders', [['mechanicId', '==', mech.id], ['createdAt', '>=', a0], ['createdAt', '<=', a1]], (list) => { orders = list; draw(); }, (e) => { if ($('#list')) $('#list').innerHTML = errHTML(e); });
+  };
+  bindPeriod(sub);
   // buka detail tanpa pindah halaman
   $('#list').addEventListener('click', (e) => {
     const tr = e.target.closest('tr[data-href]'); if (!tr) return;
@@ -1637,14 +1910,14 @@ async function pageMekJobs() {
     const exps = await db.query('expenses', 'mechanicId', mech.id).catch(() => []);
     downloadMechPDF(mech, $('#dFrom').value, $('#dTo').value, orders, exps, e.currentTarget);
   };
-  S.unsub = db.watch('orders', 'mechanicId', mech.id, (list) => { orders = list; draw(); }, (e) => { if ($('#list')) $('#list').innerHTML = `<div class="hint err m">${esc(e.message)}</div>`; });
+  sub();
 }
 
 async function pageMekPay() {
   const mech = await myMechanic();
   setTitle('Gaji & Komisi', `<button class="btn primary" id="pdfBtn">${icon('download')}<span>Unduh PDF</span></button>`);
   const exps = await db.query('expenses', 'mechanicId', mech.id).catch(() => []);
-  view.innerHTML = periodPicker() + '<div id="mp"><div class="loading"><div class="spinner"></div></div></div>';
+  view.innerHTML = periodPicker('month') + '<div id="mp"><div class="loading"><div class="spinner"></div></div></div>';
   let orders = [];
   const draw = () => {
     const box = $('#mp'); if (!box) return;
@@ -1690,9 +1963,14 @@ async function pageMekPay() {
         ], lunasRows) : empty('Belum ada servis lunas pada periode ini.')}
       </section>`;
   };
-  bindPeriod(draw);
+  const sub = () => {
+    S.unsub?.();
+    const [a0, a1] = rangeISO($('#dFrom').value, $('#dTo').value);
+    S.unsub = db.watchQ('orders', [['mechanicId', '==', mech.id], ['paidAt', '>=', a0], ['paidAt', '<=', a1]], (list) => { orders = list; draw(); }, (e) => { if ($('#mp')) $('#mp').innerHTML = errHTML(e); });
+  };
+  bindPeriod(sub);
   $('#pdfBtn').onclick = (e) => downloadMechPDF(mech, $('#dFrom').value, $('#dTo').value, orders, exps, e.currentTarget);
-  S.unsub = db.watch('orders', 'mechanicId', mech.id, (list) => { orders = list; draw(); }, (e) => { if ($('#mp')) $('#mp').innerHTML = `<div class="hint err">${esc(e.message)}</div>`; });
+  sub();
 }
 
 async function pageMekAccount() {
@@ -1710,27 +1988,74 @@ async function pageMekAccount() {
 }
 
 /* =========================================================
+   JEJAK AKTIVITAS (audit log) — khusus Admin & Management
+   ========================================================= */
+const RISKY = /hapus|batalkan|harga|diskon|cabut|stok|profil|login|akun|staf|cadangan/i;
+async function pageAudit() {
+  if (!isAdmin()) { setTitle('Aktivitas'); view.innerHTML = empty('Halaman ini khusus admin.'); return; }
+  setTitle('Jejak Aktivitas', '<span class="ro-badge">Tidak bisa diubah / dihapus</span>');
+  view.innerHTML = periodPicker('today') + `<div class="toolbar">
+      <div class="search">${icon('search')}<input id="q" type="search" placeholder="Cari aksi, nama, no. WO, no. polisi…"></div>
+      <select id="fUser" class="inline-select"><option value="">Semua pengguna</option></select>
+      <label class="check"><input type="checkbox" id="fRisk"> Hanya aksi sensitif</label></div>
+    <div class="card flush" id="list"></div>`;
+  let rows = [], key = '';
+  const draw = async () => {
+    const from = $('#dFrom').value, to = $('#dTo').value;
+    if (key !== from + to) {
+      $('#list').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+      try { const [a0, a1] = rangeISO(from, to); rows = await db.find('auditLogs', [['at', '>=', a0], ['at', '<=', a1]]); key = from + to; }
+      catch (e) { $('#list').innerHTML = errHTML(e); return; }
+      rows.sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+      const sel = $('#fUser').value;
+      const users = [...new Map(rows.map((r) => [r.uid, `${showName(r.nama)} (${roleLabel(r.role)})`])).entries()];
+      $('#fUser').innerHTML = '<option value="">Semua pengguna</option>' + users.map(([u, n]) => `<option value="${esc(u)}" ${u === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
+    }
+    const q = $('#q').value.trim().toLowerCase(), u = $('#fUser').value, risk = $('#fRisk').checked;
+    const f = rows.filter((r) => (!u || r.uid === u) && (!risk || RISKY.test(r.aksi)) && (!q || `${r.aksi} ${r.target} ${r.detail} ${r.nama}`.toLowerCase().includes(q)));
+    $('#list').innerHTML = f.length ? table([
+      { label: 'Waktu', render: (r) => `<b>${fmtDT(r.at)}</b><div class="muted small">${timeAgo(r.at)}</div>` },
+      { label: 'Pengguna', render: (r) => `${esc(showName(r.nama))}<div class="muted small">${roleLabel(r.role)}</div>` },
+      { label: 'Aksi', render: (r) => `<b class="${RISKY.test(r.aksi) ? 'low' : ''}">${esc(r.aksi)}</b><div class="small">${esc(r.target || '')}</div>` },
+      { label: 'Detail', render: (r) => `<span class="small muted">${esc(r.detail || '')}</span>` },
+    ], f) + `<p class="muted small pad">${f.length} aktivitas. Catatan ini otomatis dibuat aplikasi dan tidak dapat diubah atau dihapus oleh siapa pun.</p>` : empty('Tidak ada aktivitas pada periode ini.');
+  };
+  $('#q').oninput = draw; $('#fUser').onchange = draw; $('#fRisk').onchange = draw;
+  bindPeriod(draw);
+  draw();
+}
+
+/* =========================================================
    LAPORAN
    ========================================================= */
 async function pageReport() {
   const adm = isAdmin();
   setTitle('Laporan', adm ? `<button class="btn" id="btnCsv">${icon('download')}<span>Unduh Excel</span></button>` : '');
-  const [orders, expenses, mechanics, costs] = await Promise.all([db.list('orders'), adm ? db.list('expenses') : [], db.list('mechanics'), loadCosts()]);
+  const [mechanics, costs] = await Promise.all([db.list('mechanics'), loadCosts()]);
+  let orders = [], expenses = [], loadedKey = '';
   const modalOf = (i) => (i.modal !== undefined ? Number(i.modal) || 0 : costs[i.refId] || 0);
   const mechMap = Object.fromEntries(mechanics.map((m) => [m.id, m]));
   const t = today();
   const first = t.slice(0, 8) + '01';
   view.innerHTML = `
     <div class="toolbar wrap">
-      <label class="field inline"><span>Dari</span><input type="date" id="dFrom" value="${first}"></label>
+      <div class="seg" id="quick"><button data-q="today" class="on">Hari ini</button><button data-q="7">7 hari</button><button data-q="month">Bulan ini</button><button data-q="last">Bulan lalu</button></div>
+      <label class="field inline"><span>Dari</span><input type="date" id="dFrom" value="${t}" max="${t}"></label>
       <label class="field inline"><span>Sampai</span><input type="date" id="dTo" value="${t}"></label>
-      <div class="seg" id="quick"><button data-q="today">Hari ini</button><button data-q="7">7 hari</button><button data-q="month" class="on">Bulan ini</button><button data-q="last">Bulan lalu</button></div>
     </div>
     <div id="rep"></div>`;
 
   let paid = [];
-  const draw = () => {
+  const draw = async () => {
     const from = $('#dFrom').value, to = $('#dTo').value;
+    if (loadedKey !== from + to) {
+      $('#rep').innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+      try {
+        const [a0, a1] = rangeISO(from, to);
+        [orders, expenses] = await Promise.all([db.find('orders', [['paidAt', '>=', a0], ['paidAt', '<=', a1]]), adm ? db.find('expenses', [['tanggal', '>=', from], ['tanggal', '<=', to]]) : []]);
+        loadedKey = from + to;
+      } catch (e) { $('#rep').innerHTML = errHTML(e); return; }
+    }
     paid = orders.filter((o) => o.status === 'lunas' && dayKey(o.paidAt) >= from && dayKey(o.paidAt) <= to)
       .sort((a, b) => (a.paidAt || '').localeCompare(b.paidAt || ''));
     const items = paid.flatMap((o) => (o.items || []).map((i) => ({ ...i, o })));
@@ -1870,6 +2195,7 @@ async function pageReport() {
           rows: exps.map((e) => [fmtDate(e.tanggal), e.kategori, e.keterangan || '', e.metode || '', showName(e.oleh) || '', Number(e.jumlah) || 0]), totals: ['TOTAL', '', '', '', '', 'SUM'] },
       ];
       download(`Laporan-AutoSepakat-${from}_${to}.xlsx`, await buildXlsx(sheets));
+      audit('Unduh laporan Excel', `${from} s/d ${to}`);
       toast('Laporan Excel diunduh');
     } catch (e) { toast(e.message, 'err'); } finally { btn.disabled = false; }
   });
@@ -1911,6 +2237,14 @@ async function pageSettings() {
         <b>Admin</b>: akses penuh kecuali mengelola Management. <b>Mekanik</b>: dibuat dari menu Mekanik › Login, hanya melihat datanya sendiri.</p></section>` : ''}
     </div>
     <div class="stack">
+      <section class="card"><h2>Notifikasi Booking</h2>
+        <p class="small">Perangkat ini: <b id="nStat"></b></p>
+        <div class="btn-row wrap"><button class="btn sm primary" id="nOn">${icon('bell')}Aktifkan di perangkat ini</button><button class="btn sm" id="nTest">Tes bunyi & notifikasi</button></div>
+        <ul class="notif-list">
+          <li>Aplikasi terbuka / di latar belakang: <b>bunyi + notifikasi langsung</b> saat booking masuk.</li>
+          <li>Aplikasi ditutup: ${VAPID_KEY ? '<b>aktif</b> lewat notifikasi push.' : '<b>belum aktif</b> — perlu pengaturan push oleh Management (lihat README, bagian Notifikasi).'}</li>
+          <li>iPhone/iPad: install aplikasi ke Layar Utama dulu (iOS 16.4+), lalu aktifkan dari aplikasi yang terpasang.</li>
+        </ul></section>
       <section class="card"><h2>Booking Online</h2>
         <p class="muted small">Bagikan link ini ke pelanggan (bio Instagram, status WhatsApp, Google Maps).</p>
         <div class="copy-row"><input readonly value="${esc(url)}"><button class="btn" id="cpUrl">Salin</button></div>
@@ -1920,8 +2254,9 @@ async function pageSettings() {
         <dt>Peran</dt><dd>${roleLabel(S.staff?.role)}</dd><dt>UID</dt><dd><code class="small">${esc(S.user.uid)}</code></dd></dl>
         <button class="btn sm" id="resetPw">${icon('edit')}Ganti kata sandi (via email)</button></section>
       ${isAdmin() ? `<section class="card"><h2>Data & Cadangan</h2>
-        <p class="muted small">Unduh seluruh data bengkel dalam format JSON sebagai cadangan.</p>
+        <p class="muted small">Unduh seluruh data bengkel dalam format JSON sebagai cadangan. (Membaca semua data — cukup seminggu sekali.)</p>
         <div class="btn-row wrap"><button class="btn" id="backup">${icon('download')}Unduh cadangan (JSON)</button>
+        ${isSuper() ? `<button class="btn" id="reindex">${icon('search')}Perbarui indeks pencarian</button>` : ''}
         ${db.demo ? `<button class="btn ghost danger" id="resetDemo">${icon('undo')}Reset data demo</button>` : ''}</div></section>` : ''}
       <section class="card about"><img src="logo-dark.png" alt=""><p class="muted small">AutoSepakat Workshop v2.0<br>${db.demo ? 'Mode demo (localStorage)' : 'Terhubung ke Firebase'}<br>Copyright © SRISP 2026</p></section>
     </div>
@@ -1930,12 +2265,20 @@ async function pageSettings() {
   $('#resetPw').onclick = async () => {
     try { await db.resetPassword(S.user.email); toast('Tautan ganti kata sandi dikirim ke ' + S.user.email); } catch (e) { toast(e.message, 'err'); }
   };
+  const nUpd = () => {
+    const st = notifState();
+    $('#nStat').textContent = st === 'granted' ? (localStorage.getItem('as_push') ? 'Aktif (termasuk saat aplikasi ditutup)' : 'Aktif saat aplikasi terbuka') : st === 'denied' ? 'Diblokir — izinkan dari pengaturan situs di browser' : st === 'unsupported' ? 'Browser tidak mendukung' : 'Belum diaktifkan';
+  };
+  nUpd();
+  $('#nOn').onclick = async () => { try { const push = await enableNotifications(); toast(push ? 'Notifikasi push aktif' : 'Notifikasi aktif saat aplikasi terbuka'); } catch (e) { toast(e.message, 'err'); } nUpd(); };
+  $('#nTest').onclick = async () => { beep(); const ok = await showSysNotif('Tes notifikasi AutoSepakat', 'Notifikasi booking berfungsi di perangkat ini.', 'tes'); if (!ok) toast('Bunyi berfungsi. Notifikasi sistem belum diizinkan.', 'err'); };
   $('#cpUrl').onclick = () => { navigator.clipboard?.writeText(url); toast('Link disalin'); };
   $('#fSet') && ($('#fSet').onsubmit = async (e) => {
     e.preventDefault();
     if (!isAdmin()) return;
     const d = formData(e.target);
     await db.set('settings', 'bengkel', d);
+    audit('Ubah profil bengkel', d.nama, diffText(S.settings, d, ['nama', 'alamat', 'hp', 'jamBuka', 'catatanNota']));
     S.settings = { ...S.settings, ...d };
     toast('Profil bengkel disimpan');
   });
@@ -1952,6 +2295,7 @@ async function pageSettings() {
       try {
         const uid = await db.createUser(d.email, d.password);
         await db.set('staff', uid, { nama: d.nama, email: d.email, role: d.role });
+        audit('Buat akun staf', d.nama, `${d.email} · ${roleLabel(d.role)}`);
         toast('Akun staf dibuat: ' + d.email); pageSettings();
       } catch (err) {
         if (/email-already-in-use/.test(err.code || err.message)) { toast('Email sudah terdaftar. Gunakan "Tambah via UID".', 'err'); return false; }
@@ -1968,12 +2312,13 @@ async function pageSettings() {
       { name: 'email', label: 'Email', type: 'email' },
       { name: 'role', label: 'Peran', type: 'select', options: roleOpts },
     ]),
-    onSubmit: async (d) => { await db.set('staff', d.uid, { nama: d.nama, email: d.email, role: d.role }); toast('Staf ditambahkan'); pageSettings(); },
+    onSubmit: async (d) => { await db.set('staff', d.uid, { nama: d.nama, email: d.email, role: d.role }); audit('Tambah staf via UID', d.nama, roleLabel(d.role)); toast('Staf ditambahkan'); pageSettings(); },
   }));
   $$('[data-rmstaff]').forEach((b) => (b.onclick = async () => {
     if (!(await confirmBox('Cabut akses staf ini?', 'Cabut akses', true))) return;
     const st = staff.find((x) => x.id === b.dataset.rmstaff);
     await db.remove('staff', b.dataset.rmstaff);
+    audit('Cabut akses staf', showName(st?.nama) || b.dataset.rmstaff, `${st?.email || ''} · ${roleLabel(st?.role)}`);
     if (st?.role === 'mekanik' && st.mechanicId) await db.update('mechanics', st.mechanicId, { loginUid: '', loginEmail: '' }).catch(() => {});
     pageSettings();
   }));
@@ -1981,7 +2326,19 @@ async function pageSettings() {
     const cols = ['settings', 'staff', 'customers', 'vehicles', 'mechanics', 'services', 'parts', 'orders', 'bookings', 'stockLogs', 'expenses', 'receipts'];
     const out = { exportedAt: nowISO(), app: 'AutoSepakat Workshop' };
     for (const c of cols) out[c] = await db.list(c).catch(() => []);
+    audit('Unduh cadangan data');
     download(`backup-autosepakat-${today()}.json`, JSON.stringify(out, null, 2), 'application/json', false);
+  });
+  $('#reindex')?.addEventListener('click', async (e) => {
+    if (!(await confirmBox('Lengkapi indeks pencarian untuk data lama (no. polisi, no. HP, nama)? Proses ini membaca seluruh data sekali — cukup dilakukan sekali setelah update.', 'Mulai'))) return;
+    const btn = e.currentTarget; btn.disabled = true; let n = 0;
+    try {
+      for (const o of await db.list('orders')) if (!o.nopolKey && o.nopol) { await db.update('orders', o.id, { nopolKey: normPlate(o.nopol) }); n++; }
+      for (const v of await db.list('vehicles')) if (!v.nopolKey && v.nopol) { await db.update('vehicles', v.id, { nopolKey: normPlate(v.nopol) }); n++; }
+      for (const c of await db.list('customers')) if (c.namaKey === undefined || c.hpKey === undefined) { await db.update('customers', c.id, custKeys(c)); n++; }
+      audit('Perbarui indeks pencarian', `${n} data`);
+      toast(`Selesai — ${n} data diperbarui`);
+    } catch (err) { toast(err.message, 'err'); } finally { btn.disabled = false; }
   });
   $('#resetDemo')?.addEventListener('click', async () => {
     if (!(await confirmBox('Kembalikan semua data demo ke kondisi awal?', 'Reset', true))) return;

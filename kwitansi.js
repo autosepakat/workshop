@@ -1,6 +1,6 @@
 // Halaman kwitansi publik (verifikasi) — AutoSepakat Workshop · Copyright © SRISP 2026
 import { db } from './db.js';
-import { esc, rp, num, fmtDT, waLink } from './util.js';
+import { esc, rp, num, fmtDT, fmtLong, waLink } from './util.js';
 import { loadLibs, qrSvg, barcodeSvg, receiptPDF, receiptFileName, terbilang, showName } from './receipt.js';
 import { VERSION } from './version.js';
 import { setupTheme } from './theme.js';
@@ -30,10 +30,11 @@ const id = new URLSearchParams(location.search).get('k') || '';
       <dl class="kw-rows">
         <dt>Telah terima dari</dt><dd><b>${esc(r.customerNama)}</b></dd>
         <dt>Uang sejumlah</dt><dd><b>${esc(terbilang(r.total))}</b></dd>
-        <dt>Untuk pembayaran</dt><dd>Servis ${esc(r.nopol)} (${esc(r.kendaraan || '-')}) , No. ${esc(r.orderNo)}</dd>
+        <dt>Untuk pembayaran</dt><dd>Servis ${esc(r.nopol)} (${esc(r.kendaraan || '-')}), No. ${esc(r.orderNo)}</dd>
+        <dt>Tanggal bayar</dt><dd>${esc(fmtLong(r.tanggal))}</dd>
       </dl>
       <div class="kw-meta">
-        <div><span>Tanggal</span><b>${fmtDT(r.tanggal)}</b></div><div><span>No. Polisi</span><b>${esc(r.nopol)}</b></div>
+        <div><span>No. Polisi</span><b>${esc(r.nopol)}</b></div><div><span>Kendaraan</span><b>${esc(r.kendaraan || '-')}</b></div>
         <div><span>Kilometer</span><b>${r.km ? num(r.km) + ' km' : '-'}</b></div><div><span>Mekanik</span><b>${esc(r.mechanicNama || '-')}</b></div>
         <div><span>Metode</span><b>${esc(r.metodeBayar || '-')}</b></div><div><span>Kasir</span><b>${esc(showName(r.kasir) || '-')}</b></div>
       </div>

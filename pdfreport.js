@@ -1,6 +1,6 @@
 // Laporan PDF mekanik — AutoSepakat Workshop · Copyright © SRISP 2026
 import { rp, num, fmtDate } from './util.js';
-import { loadLibs } from './receipt.js';
+import { loadLibs, watermark } from './receipt.js';
 import { VERSION } from './version.js';
 
 const t = (s) => String(s ?? '').replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/•/g, '-').replace(/[^\x20-\x7E\xA0-\xFF\n]/g, '');
@@ -25,6 +25,7 @@ export async function mechanicReportPDF(d) {
   const b = d.bengkel || {};
 
   const header = async (first) => {
+    await watermark(doc, W, H);
     doc.setFillColor(...INK); doc.rect(0, 0, W, 5, 'F');
     doc.setFillColor(...RED); doc.rect(0, 5, W * 0.4, 1.4, 'F');
     if (first) {

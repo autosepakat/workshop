@@ -1,6 +1,17 @@
 // Riwayat versi — AutoSepakat Workshop · Copyright © SRISP 2026
-export const VERSION = '2.3.0';
+export const VERSION = '2.4.0';
 export const CHANGELOG = [
+  { v: '2.4.0', d: '12 Des 2026', items: [
+    'Hemat kuota: data dibaca per periode (default hari ini), antrean dibaca per status, badge dihitung tanpa membaca isi data',
+    'Pelanggan: 50 terbaru + pencarian no. polisi / no. HP / nama; cari motor di semua tanggal dari menu Servis',
+    'Notifikasi booking masuk: bunyi + notifikasi sistem, dan push saat aplikasi ditutup (opsional)',
+    'Jejak aktivitas (audit log) untuk aksi penting — tidak bisa diubah/dihapus',
+    'Keamanan: dukungan App Check (reCAPTCHA v3), booking dibatasi 1x per no. HP per tanggal, jebakan bot',
+  ] },
+  { v: '2.3.1', d: '12 Des 2026', items: [
+    'Watermark logo bengkel pada kwitansi PDF, kwitansi online, nota cetak & laporan mekanik',
+    'Tanggal di kwitansi kini lengkap dengan hari & tahun; tanggal di aplikasi & Excel menyertakan tahun',
+  ] },
   { v: '2.3.0', d: '12 Des 2026', items: [
     'Hak akses per peran: Management, Admin, Kasir, Mekanik',
     'Kasir tidak bisa melihat modal sparepart & laba, tidak bisa menghapus pelanggan atau mengubah data master',

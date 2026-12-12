@@ -1,4 +1,4 @@
-# AutoSepakat Workshop v2.3
+# AutoSepakat Workshop v2.4
 
 Alamat aplikasi: **https://autosepakat.web.id**
 
@@ -65,7 +65,7 @@ Propagasi DNS biasanya beberapa menit sampai 24 jam.
 2. **Authentication › Settings › Authorized domains** → **Add domain** → tambahkan `USERNAME.github.io`.
 3. **Firestore Database** → buat database (lokasi `asia-southeast2` Jakarta) bila belum ada.
 4. **Firestore › Rules** → hapus isinya, tempel seluruh isi file **`firestore.rules`** → **Publish**.
-   (Wajib diulang setiap ada versi baru `firestore.rules` — v2.3 mengubah aturan untuk hak akses per peran & menambah koleksi `partCosts`.)
+   (Wajib diulang setiap ada versi baru `firestore.rules` — v2.4 menambah koleksi `auditLogs` & `pushTokens`.)
 
 ## 3. Login
 
@@ -149,3 +149,60 @@ Copyright © SRISP 2026. All rights reserved.
 
 ## Riwayat versi
 Klik nomor versi di samping copyright (bawah layar) untuk melihat riwayat perubahan.
+
+
+---
+
+## Pembaruan v2.4 — langkah setelah upload
+
+1. **Firestore › Rules** → tempel ulang isi `firestore.rules` → **Publish**.
+2. Login **Management** → **Pengaturan › Data & Cadangan › Perbarui indeks pencarian** (sekali saja). Ini melengkapi data lama agar bisa dicari lewat no. polisi / no. HP / nama.
+3. **Index portal mekanik** (sekali saja). Saat mekanik pertama kali membuka *Pekerjaan Saya* atau *Gaji & Komisi*, layar akan menampilkan tombol **Buat index sekarang** → ketuk → **Create** → tunggu 2–5 menit. Atau buat manual di **Firestore › Indexes › Composite › Create index**:
+
+   | Collection | Field 1 | Field 2 |
+   |---|---|---|
+   | `orders` | `mechanicId` Ascending | `paidAt` Ascending |
+   | `orders` | `mechanicId` Ascending | `createdAt` Ascending |
+
+### Hemat kuota Firebase
+Data dibaca **per periode** (default *Hari ini*; tombol 7 hari / Bulan ini / Bulan lalu / tanggal custom). Antrean aktif dibaca berdasarkan status, angka badge dihitung tanpa membaca isi data, daftar pelanggan menampilkan 50 terbaru + pencarian. Untuk mencari motor lama: ketik no. polisi di menu **Servis** lalu tekan **Cari no. polisi di semua tanggal**.
+
+### Jejak aktivitas
+Menu **Aktivitas** (Admin & Management): siapa melakukan apa dan kapan — buat/hapus/batal WO, ubah harga, diskon, item, pembayaran & pembatalannya, stok, data master, pengeluaran, komisi, staf, login, unduh laporan/cadangan. Catatan **tidak bisa diubah atau dihapus siapa pun** (dijaga Firestore Rules). Centang *Hanya aksi sensitif* untuk menyaring.
+
+### Notifikasi booking masuk
+**A. Langsung aktif (tanpa pengaturan):** saat aplikasi terbuka atau berjalan di latar belakang, booking baru membunyikan alarm + notifikasi sistem + angka di ikon aplikasi. Aktifkan per perangkat: banner di Dashboard atau **Pengaturan/Akun Saya › Notifikasi Booking › Aktifkan**.
+
+**B. Saat aplikasi ditutup (push) — opsional, butuh paket Blaze:**
+1. Firebase Console › ⚙ Project settings › **Cloud Messaging** › *Web Push certificates* › **Generate key pair** → salin kuncinya ke `VAPID_KEY` di `firebase-config.js`.
+2. Ubah paket ke **Blaze** (wajib untuk Cloud Functions; kuota gratisnya besar, biaya untuk skala bengkel biasanya sangat kecil — pasang *budget alert* di Google Cloud Billing).
+3. Deploy fungsi dari **Google Cloud Shell** (bisa dari browser HP: https://shell.cloud.google.com):
+   ```bash
+   # upload zip ini ke Cloud Shell (menu ⋮ › Upload), lalu:
+   unzip autosepakat-workshop-v2.4.zip && cd autosepakat-v2.4
+   npm i -g firebase-tools
+   firebase login --no-localhost
+   cd functions && npm install && cd ..
+   firebase deploy --only functions,firestore:rules,firestore:indexes --project autosepakat-5d3e7
+   ```
+   Jika database Firestore Anda **bukan** di `asia-southeast2`, ubah `REGION` di `functions/index.js`.
+4. Upload ulang `firebase-config.js` ke GitHub, lalu di tiap HP staf tekan **Aktifkan** sekali lagi.
+iPhone/iPad: notifikasi hanya berfungsi bila aplikasi di-*install* ke Layar Utama (iOS 16.4+).
+
+### Keamanan
+**Booking:** satu no. HP hanya bisa booking sekali per tanggal; ada jebakan bot tersembunyi.
+
+**App Check (anti-spam/bot, disarankan):**
+1. Buat kunci di https://www.google.com/recaptcha/admin → tipe **reCAPTCHA v3** → domain `autosepakat.web.id` (+ `www.autosepakat.web.id`).
+2. Firebase Console › **App Check** › pilih aplikasi web › **reCAPTCHA v3** → tempel **secret key** → Save.
+3. Tempel **site key** ke `RECAPTCHA_SITE_KEY` di `firebase-config.js` → upload ke GitHub.
+4. Pantau tab *APIs* di App Check ±1–2 hari. Jika permintaan sah sudah ~100% terverifikasi, klik **Enforce** untuk **Cloud Firestore**.
+
+**Batasi API key ke domain Anda:**
+Google Cloud Console (project `autosepakat-5d3e7`) › **APIs & Services › Credentials** › *Browser key (auto created by Firebase)* › **Application restrictions: Websites** → tambahkan:
+```
+https://autosepakat.web.id/*
+https://www.autosepakat.web.id/*
+https://autosepakat-5d3e7.firebaseapp.com/*
+```
+(Tambahkan juga alamat `...github.io/*` bila masih dipakai.) Simpan, lalu tes login & booking.

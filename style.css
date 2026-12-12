@@ -588,3 +588,22 @@ body.public { min-height: 100vh; display: flex; flex-direction: column; }
 .mek-items .r { margin-left: auto; font-weight: 700; }
 .pay-change strong { font-family: var(--head); font-style: italic; font-size: 20px; }
 @media (max-width: 560px) { .login-foot .ver-link { display: inline; } }
+
+/* ---------- Watermark logo (kwitansi & nota) ---------- */
+.kw-paper, .nota { position: relative; isolation: isolate; }
+.kw-paper::after, .nota::after {
+  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: url(logo-light.png) center 55% / 82% auto no-repeat; opacity: .07;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+
+/* ---------- v2.4 ---------- */
+.hp-field { position: absolute !important; left: -9999px !important; width: 1px; height: 1px; overflow: hidden; }
+.period { margin-bottom: 10px; }
+.notif-ask { display: grid; grid-template-columns: auto 1fr auto auto; gap: 12px; align-items: center; padding: 12px 14px; margin-bottom: 16px;
+  background: var(--red-soft); border: 1px solid rgba(225, 6, 0, .35); border-left: 4px solid var(--red); border-radius: 4px; }
+.notif-ask > svg.i { width: 24px; height: 24px; color: var(--red-2); }
+.notif-ask b { display: block; } .notif-ask small { color: var(--text-2); }
+@media (max-width: 520px) { .notif-ask { grid-template-columns: auto 1fr auto; } .notif-ask .btn { grid-column: 1 / -1; } }
+.notif-list { margin: 10px 0 0; padding-left: 18px; font-size: 12px; color: var(--text-2); display: grid; gap: 4px; }
+.hint.m a { color: var(--red-2); font-weight: 600; }

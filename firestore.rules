@@ -1,6 +1,6 @@
 rules_version = '2';
 // =============================================================
-//  Firestore Security Rules — AutoSepakat Workshop v2.3
+//  Firestore Security Rules — AutoSepakat Workshop v2.4
 //  Copyright © SRISP 2026
 //
 //  Peran (koleksi staff/{uid}.role):
@@ -102,6 +102,21 @@ service cloud.firestore {
       allow create: if isStaff() && request.resource.data.olehUid == request.auth.uid;
       allow update, delete: if isAdmin();
     }
+    // ---- Jejak aktivitas: hanya bisa DITAMBAH (atas nama sendiri), dibaca Admin/Management,
+    //      tidak bisa diubah atau dihapus oleh siapa pun ----
+    match /auditLogs/{id} {
+      allow create: if (isStaff() || isMekanik()) && request.resource.data.uid == request.auth.uid;
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    // ---- Token notifikasi push per perangkat ----
+    match /pushTokens/{token} {
+      allow create, update: if isStaff() && request.resource.data.uid == request.auth.uid;
+      allow delete: if isAdmin() || (isStaff() && resource.data.uid == request.auth.uid);
+      allow read: if isAdmin();
+    }
+
     match /stockLogs/{id} { allow read, create: if isAdmin(); allow update, delete: if isAdmin(); }
   }
 }

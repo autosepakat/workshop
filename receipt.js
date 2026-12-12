@@ -1,5 +1,5 @@
 // Kwitansi digital (PDF + QR + barcode) — AutoSepakat Workshop · Copyright © SRISP 2026
-import { rp, num, fmtDT } from './util.js';
+import { rp, num, fmtDT, fmtLong } from './util.js';
 
 /* ---------- pemuat library (lazy, hanya saat dibutuhkan) ---------- */
 const loaded = {};
@@ -75,12 +75,23 @@ export function barcodeSvg(text) {
 }
 
 /* ---------- PDF ---------- */
-let logoData = null;
-async function getLogo() {
-  if (logoData) return logoData;
-  const blob = await (await fetch('logo.png')).blob();
-  logoData = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
-  return logoData;
+const imgCache = {};
+async function getImg(src) {
+  if (imgCache[src]) return imgCache[src];
+  const blob = await (await fetch(src)).blob();
+  imgCache[src] = await new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
+  return imgCache[src];
+}
+const getLogo = () => getImg('logo.png');
+// Watermark logo bengkel di tengah halaman (transparan, di belakang isi)
+export async function watermark(doc, W, H) {
+  try {
+    const img = await getImg('logo-light.png');
+    const w = W * 0.82, h = w * 282 / 947;
+    doc.setGState(new doc.GState({ opacity: 0.07 }));
+    doc.addImage(img, 'PNG', (W - w) / 2, (H - h) / 2, w, h, 'wm', 'FAST');
+    doc.setGState(new doc.GState({ opacity: 1 }));
+  } catch {}
 }
 // jsPDF font standar hanya mendukung karakter Latin-1
 const t = (s) => String(s ?? '').replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x20-\x7E\xA0-\xFF\n]/g, '');
@@ -93,6 +104,7 @@ export async function receiptPDF(r, url) {
   const RED = [225, 6, 0], INK = [20, 20, 22], GREY = [110, 110, 116];
   const b = r.bengkel || {};
   r = { ...r, kasir: showName(r.kasir) };
+  await watermark(doc, W, H);
 
   // pita atas
   doc.setFillColor(...INK); doc.rect(0, 0, W, 4, 'F');
@@ -129,12 +141,13 @@ export async function receiptPDF(r, url) {
   y = row('Telah terima dari', r.customerNama, y, true);
   y = row('Uang sejumlah', terbilang(r.total), y, true);
   y = row('Untuk pembayaran', `Servis ${r.nopol} (${r.kendaraan || '-'}), No. ${r.orderNo}`, y);
+  y = row('Tanggal bayar', fmtLong(r.tanggal), y);
 
   // meta 2 kolom
   y += 1.5;
   doc.setDrawColor(225); doc.setLineWidth(0.2); doc.line(M, y, R, y); y += 5;
   const meta = [
-    ['Tanggal', fmtDT(r.tanggal)], ['No. Polisi', r.nopol],
+    ['No. Polisi', r.nopol], ['Kendaraan', r.kendaraan || '-'],
     ['Kilometer', r.km ? num(r.km) + ' km' : '-'], ['Mekanik', r.mechanicNama || '-'],
     ['Metode bayar', r.metodeBayar || '-'], ['Kasir', r.kasir || '-'],
   ];
@@ -143,7 +156,7 @@ export async function receiptPDF(r, url) {
     const x = i % 2 ? W / 2 + 2 : M;
     const yy = y + Math.floor(i / 2) * 4.6;
     doc.setFont('helvetica', 'normal'); doc.setTextColor(...GREY); doc.text(k, x, yy);
-    doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.text(t(v), x + 22, yy);
+    doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.text(doc.splitTextToSize(t(v), W / 2 - 26)[0], x + 22, yy);
   });
   y += 15;
 
@@ -157,9 +170,9 @@ export async function receiptPDF(r, url) {
   };
   head();
   doc.setFontSize(8.5);
-  (r.items || []).forEach((it) => {
+  for (const it of (r.items || [])) {
     const name = doc.splitTextToSize(t(it.nama), R - 54 - cols[0]);
-    if (y + name.length * 4 > H - 62) { doc.addPage('a5'); y = 16; head(); doc.setFontSize(8.5); }
+    if (y + name.length * 4 > H - 62) { doc.addPage('a5'); await watermark(doc, W, H); y = 16; head(); doc.setFontSize(8.5); }
     doc.setTextColor(...INK); doc.setFont('helvetica', 'normal');
     doc.setFillColor(...(it.type === 'part' ? RED : INK)); doc.rect(M, y - 2.6, 0.9, 3, 'F');
     doc.text(name, cols[0], y);
@@ -168,7 +181,7 @@ export async function receiptPDF(r, url) {
     doc.setFont('helvetica', 'bold'); doc.text(rp(it.qty * it.harga), cols[3], y, { align: 'right' });
     y += name.length * 4 + 1.6;
     doc.setDrawColor(235); doc.line(M, y - 2.4, R, y - 2.4);
-  });
+  }
   if (!(r.items || []).length) { doc.setTextColor(...GREY); doc.text('-', cols[0], y); y += 5; }
 
   // total
@@ -199,7 +212,7 @@ export async function receiptPDF(r, url) {
 
   // area bawah: QR + barcode + tanda tangan
   let by = Math.max(y + 4, H - 56);
-  if (by > H - 52) { doc.addPage('a5'); by = 20; }
+  if (by > H - 52) { doc.addPage('a5'); await watermark(doc, W, H); by = 20; }
   const qr = window.qrcode(0, 'M'); qr.addData(url); qr.make();
   const n = qr.getModuleCount(), size = 28, cell = size / n;
   doc.setFillColor(0, 0, 0);

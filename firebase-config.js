@@ -16,3 +16,10 @@ export const firebaseConfig = {
 // Email Super Admin (login lewat tombol "Admin" di pojok kanan atas,
 // cukup dengan kata sandi). Harus sama dengan yang ada di firestore.rules.
 export const SUPERADMIN_EMAIL = "autosepakat191126@gmail.com";
+
+// ---- Opsional (lihat README) ----
+// Kunci situs reCAPTCHA v3 untuk Firebase App Check (anti-spam). Kosongkan untuk menonaktifkan.
+export const RECAPTCHA_SITE_KEY = "";
+// Web Push certificate (VAPID key) dari Firebase Console › Project settings › Cloud Messaging.
+// Diperlukan untuk notifikasi booking saat aplikasi tertutup. Kosongkan untuk menonaktifkan.
+export const VAPID_KEY = "";

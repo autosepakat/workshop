@@ -598,7 +598,7 @@ body.public { min-height: 100vh; display: flex; flex-direction: column; }
 .kw-paper, .nota { position: relative; isolation: isolate; }
 .kw-paper::after, .nota::after {
   content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: url(logo-light.png) center 55% / 82% auto no-repeat; opacity: .07;
+  background: url(logo-doc.png) center 55% / 70% auto no-repeat; opacity: .07;
   -webkit-print-color-adjust: exact; print-color-adjust: exact;
 }
 
@@ -805,3 +805,7 @@ body.public { min-height: 100vh; display: flex; flex-direction: column; }
 .pager-btns { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
 .pager-btns .btn { min-width: 36px; justify-content: center; }
 .pg-gap { padding: 0 4px; color: var(--muted); }
+
+/* Logo dokumen konsumen (AUTO SEPAKAT · Solusi Perawatan Sepeda Motor) */
+.nh-top img { width: 52mm; }
+.kw-head img { width: 220px; max-width: 70%; }

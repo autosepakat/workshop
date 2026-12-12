@@ -85,11 +85,12 @@ async function getImg(src) {
   return imgCache[src];
 }
 const getLogo = () => getImg('logo.png');
+const getDocLogo = () => getImg('logo-doc.png'); // logo untuk dokumen konsumen (latar putih)
 // Watermark logo bengkel di tengah halaman (transparan, di belakang isi)
 export async function watermark(doc, W, H) {
   try {
-    const img = await getImg('logo-light.png');
-    const w = W * 0.82, h = w * 282 / 947;
+    const img = await getImg('logo-doc.png');
+    const w = W * 0.7, h = w * 453 / 1550;
     doc.setGState(new doc.GState({ opacity: 0.07 }));
     doc.addImage(img, 'PNG', (W - w) / 2, (H - h) / 2, w, h, 'wm', 'FAST');
     doc.setGState(new doc.GState({ opacity: 1 }));
@@ -116,7 +117,7 @@ export async function receiptPDF(r, url) {
     // bingkai
     doc.setDrawColor(...INK); doc.setLineWidth(0.5); doc.rect(4.5, 4.5, W - 9, H - 9);
     doc.setDrawColor(...RED); doc.setLineWidth(1.2); doc.line(4.5, 4.5, 60, 4.5);
-    try { doc.addImage(await getLogo(), 'PNG', M, 8, 40, 40 * 282 / 947); } catch {}
+    try { doc.addImage(await getDocLogo(), 'PNG', M, 7.5, 50, 50 * 453 / 1550); } catch {}
     doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5);
     doc.text(t(b.nama), R, 11, { align: 'right' });
     doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...GREY);

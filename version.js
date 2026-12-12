@@ -1,6 +1,9 @@
 // Riwayat versi — AutoSepakat Workshop · Copyright © SRISP 2026
-export const VERSION = '2.10.0';
+export const VERSION = '2.10.1';
 export const CHANGELOG = [
+  { v: '2.10.1', d: '13 Des 2026', items: [
+    'Logo kuitansi & nota untuk konsumen: AUTO SEPAKAT — Solusi Perawatan Sepeda Motor',
+  ] },
   { v: '2.10.0', d: '13 Des 2026', items: [
     'Istilah baku: "Kuitansi" (sebelumnya kwitansi) di seluruh aplikasi; tautan kuitansi lama tetap berfungsi',
     'Setiap penghapusan data wajib konfirmasi kata sandi',

@@ -2126,7 +2126,7 @@ function choosePrint(title, build, nItems = 0) {
   });
 }
 const halfHead = (st, title, no, tgl, label) => `
-  <div class="nh-top"><img src="logo.png" alt="">
+  <div class="nh-top"><img src="logo-doc.png" alt="">
     <div class="nh-shop"><b>${esc(st.nama)}</b><br>${esc(st.alamat || '')}${st.hp ? '<br>Telp/WA ' + esc(st.hp) : ''}</div></div>
   <div class="nh-title"><b>${title}</b><span>No. ${esc(no)} · ${esc(tgl)}</span>${label ? `<em>${label}</em>` : ''}</div>`;
 

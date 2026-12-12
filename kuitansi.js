@@ -26,7 +26,7 @@ const id = new URLSearchParams(location.search).get('k') || '';
   box.innerHTML = `
     <div class="kw-verified">✓ Kuitansi asli — diterbitkan oleh <b>${esc(b.nama)}</b></div>
     <article class="kw-paper">
-      <header class="kw-head"><img src="logo.png" alt=""><div><b>${esc(b.nama)}</b><span>${esc(b.alamat)}</span>${b.hp ? `<span>Telp/WA ${esc(b.hp)}</span>` : ''}</div></header>
+      <header class="kw-head"><img src="logo-doc.png" alt=""><div><b>${esc(b.nama)}</b><span>${esc(b.alamat)}</span>${b.hp ? `<span>Telp/WA ${esc(b.hp)}</span>` : ''}</div></header>
       <div class="kw-title"><span>Kuitansi Pembayaran</span><small>No. ${esc(r.receiptNo)}</small></div>
       <dl class="kw-rows">
         <dt>Telah terima dari</dt><dd><b>${esc(r.customerNama)}</b></dd>

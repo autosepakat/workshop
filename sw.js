@@ -1,9 +1,9 @@
 // Service worker — AutoSepakat Workshop · Copyright © SRISP 2026
-const CACHE = 'autosepakat-v2.10.0';
+const CACHE = 'autosepakat-v2.10.1';
 const SHELL = [
   './', './index.html', './booking.html', './style.css', './app.js', './db.js', './util.js', './pwa.js',
   './booking.js', './firebase-config.js', './theme.js', './guide.js', './receipt.js', './kuitansi.html', './kuitansi.js',
-  './lib-jspdf.js', './logo-light.png', './lib-zip.js', './version.js', './xlsx.js', './pdfreport.js', './lib-qrcode.js', './lib-barcode.js', './logo.png', './logo-dark.png', './logo-light.png', './icon-192.png', './icon-512.png', './manifest.json',
+  './lib-jspdf.js', './logo-light.png', './lib-zip.js', './version.js', './xlsx.js', './pdfreport.js', './lib-qrcode.js', './lib-barcode.js', './logo.png', './logo-doc.png', './logo-dark.png', './logo-light.png', './icon-192.png', './icon-512.png', './manifest.json',
 ];
 
 self.addEventListener('install', (e) => {

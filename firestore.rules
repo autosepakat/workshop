@@ -1,6 +1,6 @@
 rules_version = '2';
 // =============================================================
-//  Firestore Security Rules — AutoSepakat Workshop v2.4
+//  Firestore Security Rules — AutoSepakat Workshop v2.5
 //  Copyright © SRISP 2026
 //
 //  Peran (koleksi staff/{uid}.role):
@@ -68,10 +68,24 @@ service cloud.firestore {
     }
 
     // ---- Work order ----
+    // Diskon (field "diskon" & "diskonItem") hanya bisa diisi Admin/Management.
+    // Kasir mengajukan lewat koleksi discountRequests, lalu disetujui Management.
     match /orders/{id} {
       allow read: if isStaff() || (isMekanik() && resource.data.mechanicId == myMech());
-      allow create, update: if isStaff();
+      allow create: if isAdmin() || (isStaff()
+        && request.resource.data.get('diskon', 0) == 0
+        && request.resource.data.get('diskonItem', {}).size() == 0);
+      allow update: if isAdmin() || (isStaff()
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['diskon', 'diskonItem']));
       allow delete: if isAdmin();
+    }
+
+    // ---- Permintaan diskon dari kasir ----
+    match /discountRequests/{id} {
+      allow create: if isStaff() && request.resource.data.requestedBy == request.auth.uid
+        && request.resource.data.status == 'menunggu';
+      allow read: if isStaff();
+      allow update, delete: if isAdmin();
     }
 
     // ---- Pelanggan & kendaraan (Kasir boleh tambah/ubah, tidak boleh hapus) ----

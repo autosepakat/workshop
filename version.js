@@ -1,6 +1,12 @@
 // Riwayat versi — AutoSepakat Workshop · Copyright © SRISP 2026
-export const VERSION = '2.4.3';
+export const VERSION = '2.5.0';
 export const CHANGELOG = [
+  { v: '2.5.0', d: '12 Des 2026', items: [
+    'Jual Sparepart: penjualan langsung tanpa servis (stok, kwitansi, laporan)',
+    'Diskon per item & per nota; tampil di nota, kwitansi, laporan & Excel',
+    'Kasir mengajukan diskon → Management menyetujui/menolak secara realtime (menu Persetujuan Diskon)',
+    'Komisi mekanik dihitung dari nilai setelah diskon item',
+  ] },
   { v: '2.4.3', d: '12 Des 2026', items: [
     'Portal mekanik tidak lagi membutuhkan pengaturan index database — langsung berfungsi',
     'Perapian data lama berjalan otomatis saat Admin/Management login (tanpa tombol)',

@@ -82,6 +82,43 @@ export const GUIDE = [
     </ul>`,
   },
   {
+    id: 'jual', title: 'Jual Sparepart (tanpa servis)', icon: 'cart', roles: ['office'],
+    html: `
+    <ol>
+      <li>Menu <b>Jual Sparepart</b> (atau tombol <i>Jual</i> di Dashboard / Servis).</li>
+      <li>Isi nama & no. WhatsApp pembeli bila perlu (boleh dikosongkan) → <b>Mulai transaksi</b>.</li>
+      <li><b>+ Sparepart</b> → pilih barang & jumlah. Ulangi untuk barang lain.</li>
+      <li><b>Terima Pembayaran</b> → stok langsung terpotong, kwitansi bisa dikirim ke WhatsApp / dicetak.</li>
+    </ol>
+    <ul>
+      <li>Penjualan yang belum dibayar berstatus <i>Draft</i> dan tampil di menu Servis › tab Aktif.</li>
+      <li>Masuk laporan sebagai penjualan sparepart, tanpa mekanik & tanpa komisi.</li>
+      <li>Salah input setelah lunas: Admin/Management tekan <i>Batalkan Pembayaran</i> (stok kembali, status Draft).</li>
+    </ul>`,
+  },
+  {
+    id: 'diskon', title: 'Diskon & persetujuan Management', icon: 'tag', roles: ['office'],
+    html: `
+    <p>Diskon bisa diberikan <b>per item</b> (jasa/sparepart tertentu) atau untuk <b>seluruh nota</b>.</p>
+    <h4>Kasir — mengajukan diskon</h4>
+    <ol>
+      <li>Di work order / penjualan, ketuk ikon <b>label</b> pada item (atau <i>Minta diskon nota</i> di Ringkasan Biaya).</li>
+      <li>Pilih nominal (Rp) atau persen (%), isi <b>alasan</b> → <b>Kirim ke Management</b>.</li>
+      <li>Item bertanda <i>"Diskon menunggu"</i>. Saat Management memutuskan, layar berbunyi & total berubah otomatis.</li>
+    </ol>
+    <p class="tip">Kasir tidak bisa memasang diskon sendiri — aturan ini dikunci di database. Jika pelanggan tidak mau menunggu, pembayaran tetap bisa dilakukan tanpa diskon.</p>
+    <div data-role="admin">
+    <h4>Management / Admin — menyetujui</h4>
+    <ul>
+      <li>Permintaan baru berbunyi + notifikasi, dan muncul di menu <b>Persetujuan Diskon</b> (angka merah).</li>
+      <li>Tekan <b>Setujui</b> → diskon langsung diterapkan ke transaksi kasir. Atau <b>Tolak</b> dengan alasan.</li>
+      <li>Admin/Management juga bisa langsung memberi diskon lewat ikon label tanpa persetujuan.</li>
+      <li>Semua diskon tercatat di Jejak Aktivitas dan tampil terpisah di Laporan (diskon jasa, sparepart, nota).</li>
+    </ul>
+    <p class="tip">Komisi mekanik dihitung dari nilai jasa <b>setelah</b> diskon item.</p>
+    </div>`,
+  },
+  {
     id: 'booking', title: 'Booking Online & Notifikasi', icon: 'calendar', roles: ['office'],
     html: `
     <ul>
@@ -214,7 +251,9 @@ export const GUIDE = [
     html: `
     <table class="g-tbl"><tr><th>Fitur</th><th>Management</th><th>Admin</th><th>Kasir</th></tr>
       <tr><td>Servis, pembayaran, kwitansi, booking</td><td>✓</td><td>✓</td><td>✓</td></tr>
-      <tr><td>Ubah harga item, diskon, jasa manual</td><td>✓</td><td>✓</td><td>–</td></tr>
+      <tr><td>Ubah harga item, jasa manual</td><td>✓</td><td>✓</td><td>–</td></tr>
+      <tr><td>Diskon item / nota</td><td>✓ langsung</td><td>✓ langsung</td><td>ajukan, perlu persetujuan</td></tr>
+      <tr><td>Jual sparepart tanpa servis</td><td>✓</td><td>✓</td><td>✓</td></tr>
       <tr><td>Batalkan WO yang sudah dikerjakan</td><td>✓</td><td>✓</td><td>–</td></tr>
       <tr><td>Batalkan pembayaran</td><td>✓</td><td>✓</td><td>–</td></tr>
       <tr><td>Hapus WO lunas</td><td>✓</td><td>–</td><td>–</td></tr>

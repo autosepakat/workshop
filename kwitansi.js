@@ -30,20 +30,21 @@ const id = new URLSearchParams(location.search).get('k') || '';
       <dl class="kw-rows">
         <dt>Telah terima dari</dt><dd><b>${esc(r.customerNama)}</b></dd>
         <dt>Uang sejumlah</dt><dd><b>${esc(terbilang(r.total))}</b></dd>
-        <dt>Untuk pembayaran</dt><dd>Servis ${esc(r.nopol)} (${esc(r.kendaraan || '-')}), No. ${esc(r.orderNo)}</dd>
+        <dt>Untuk pembayaran</dt><dd>${r.jenis === 'jual' ? `Pembelian sparepart, No. ${esc(r.orderNo)}` : `Servis ${esc(r.nopol)} (${esc(r.kendaraan || '-')}), No. ${esc(r.orderNo)}`}</dd>
         <dt>Tanggal bayar</dt><dd>${esc(fmtLong(r.tanggal))}</dd>
       </dl>
       <div class="kw-meta">
-        <div><span>No. Polisi</span><b>${esc(r.nopol)}</b></div><div><span>Kendaraan</span><b>${esc(r.kendaraan || '-')}</b></div>
-        <div><span>Kilometer</span><b>${r.km ? num(r.km) + ' km' : '-'}</b></div><div><span>Mekanik</span><b>${esc(r.mechanicNama || '-')}</b></div>
+        ${r.jenis === 'jual' ? '<div><span>Jenis</span><b>Penjualan sparepart</b></div>' : `<div><span>No. Polisi</span><b>${esc(r.nopol)}</b></div><div><span>Kendaraan</span><b>${esc(r.kendaraan || '-')}</b></div>
+        <div><span>Kilometer</span><b>${r.km ? num(r.km) + ' km' : '-'}</b></div><div><span>Mekanik</span><b>${esc(r.mechanicNama || '-')}</b></div>`}
         <div><span>Metode</span><b>${esc(r.metodeBayar || '-')}</b></div><div><span>Kasir</span><b>${esc(showName(r.kasir) || '-')}</b></div>
       </div>
       <table class="kw-items"><thead><tr><th>Uraian</th><th>Qty</th><th>Harga</th><th>Jumlah</th></tr></thead><tbody>
-        ${(r.items || []).map((i) => `<tr><td>${esc(i.nama)}</td><td>${num(i.qty)}</td><td>${rp(i.harga)}</td><td><b>${rp(i.qty * i.harga)}</b></td></tr>`).join('')}
+        ${(r.items || []).map((i) => `<tr><td>${esc(i.nama)}${i.diskon ? `<div class="kw-disc">Diskon − ${rp(i.diskon)}</div>` : ''}</td><td>${num(i.qty)}</td><td>${rp(i.harga)}</td><td>${i.diskon ? `<s>${rp(i.qty * i.harga)}</s><br>` : ''}<b>${rp(i.qty * i.harga - (i.diskon || 0))}</b></td></tr>`).join('')}
       </tbody></table>
       <div class="kw-tot">
         <div><span>Subtotal</span><span>${rp(r.subtotal)}</span></div>
-        ${r.diskon ? `<div><span>Diskon</span><span>- ${rp(r.diskon)}</span></div>` : ''}
+        ${r.diskonItem ? `<div><span>Diskon item</span><span>- ${rp(r.diskonItem)}</span></div>` : ''}
+        ${r.diskon ? `<div><span>Diskon nota</span><span>- ${rp(r.diskon)}</span></div>` : ''}
         <div class="grand"><span>Total</span><span>${rp(r.total)}</span></div>
         <div><span>Dibayar</span><span>${rp(r.dibayar)}</span></div>
         <div><span>Kembali</span><span>${rp(r.kembali)}</span></div>

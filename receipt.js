@@ -43,15 +43,17 @@ export function terbilang(n) {
 
 /* ---------- snapshot data kwitansi (disimpan di koleksi receipts) ---------- */
 export function buildReceipt(o, st, kasir) {
-  const items = (o.items || []).map((i) => ({ type: i.type, nama: i.nama, qty: Number(i.qty) || 0, harga: Number(i.harga) || 0 }));
+  const disc = (i) => (i.uid ? Math.min(Number(o.diskonItem?.[i.uid]) || 0, (Number(i.qty) || 0) * (Number(i.harga) || 0)) : 0);
+  const items = (o.items || []).map((i) => ({ type: i.type, nama: i.nama, qty: Number(i.qty) || 0, harga: Number(i.harga) || 0, diskon: disc(i) }));
   const subtotal = items.reduce((s, i) => s + i.qty * i.harga, 0);
+  const diskonItem = items.reduce((s, i) => s + i.diskon, 0);
   return {
     receiptNo: 'KW' + String(o.no || '').replace(/^WO/, ''),
     orderNo: o.no, orderId: o.id || '',
     tanggal: o.paidAt || new Date().toISOString(),
     customerNama: o.customerNama || '', nopol: o.nopol || '', kendaraan: o.kendaraan || '', km: Number(o.km) || 0,
     mechanicNama: o.mechanicNama || '', keluhan: o.keluhan || '',
-    items, subtotal, diskon: Number(o.diskon) || 0, total: Number(o.total) || 0,
+    jenis: o.jenis || 'servis', items, subtotal, diskonItem, diskon: Number(o.diskon) || 0, total: Number(o.total) || 0,
     metodeBayar: o.metodeBayar || '', dibayar: Number(o.dibayar) || 0, kembali: Number(o.kembali) || 0,
     kasir: showName(o.kasir || kasir || ''),
     bengkel: { nama: st.nama || '', alamat: st.alamat || '', hp: st.hp || '', catatanNota: st.catatanNota || '' },
@@ -140,13 +142,14 @@ export async function receiptPDF(r, url) {
   };
   y = row('Telah terima dari', r.customerNama, y, true);
   y = row('Uang sejumlah', terbilang(r.total), y, true);
-  y = row('Untuk pembayaran', `Servis ${r.nopol} (${r.kendaraan || '-'}), No. ${r.orderNo}`, y);
+  const jual = r.jenis === 'jual';
+  y = row('Untuk pembayaran', jual ? `Pembelian sparepart, No. ${r.orderNo}` : `Servis ${r.nopol} (${r.kendaraan || '-'}), No. ${r.orderNo}`, y);
   y = row('Tanggal bayar', fmtLong(r.tanggal), y);
 
   // meta 2 kolom
   y += 1.5;
   doc.setDrawColor(225); doc.setLineWidth(0.2); doc.line(M, y, R, y); y += 5;
-  const meta = [
+  const meta = jual ? [['Jenis', 'Penjualan sparepart'], ['Metode bayar', r.metodeBayar || '-'], ['Kasir', r.kasir || '-'], ['Jumlah item', String((r.items || []).length)]] : [
     ['No. Polisi', r.nopol], ['Kendaraan', r.kendaraan || '-'],
     ['Kilometer', r.km ? num(r.km) + ' km' : '-'], ['Mekanik', r.mechanicNama || '-'],
     ['Metode bayar', r.metodeBayar || '-'], ['Kasir', r.kasir || '-'],
@@ -158,7 +161,7 @@ export async function receiptPDF(r, url) {
     doc.setFont('helvetica', 'normal'); doc.setTextColor(...GREY); doc.text(k, x, yy);
     doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.text(doc.splitTextToSize(t(v), W / 2 - 26)[0], x + 22, yy);
   });
-  y += 15;
+  y += Math.ceil(meta.length / 2) * 4.6 + 1.2;
 
   // tabel item
   const cols = [M + 2, R - 50, R - 26, R - 2];
@@ -178,8 +181,14 @@ export async function receiptPDF(r, url) {
     doc.text(name, cols[0], y);
     doc.text(num(it.qty), cols[1], y, { align: 'right' });
     doc.text(rp(it.harga), cols[2], y, { align: 'right' });
-    doc.setFont('helvetica', 'bold'); doc.text(rp(it.qty * it.harga), cols[3], y, { align: 'right' });
-    y += name.length * 4 + 1.6;
+    doc.setFont('helvetica', 'bold'); doc.text(rp(it.qty * it.harga - (it.diskon || 0)), cols[3], y, { align: 'right' });
+    y += name.length * 4;
+    if (it.diskon) {
+      doc.setFont('helvetica', 'italic'); doc.setFontSize(7.5); doc.setTextColor(...RED);
+      doc.text(`Diskon - ${rp(it.diskon)} (dari ${rp(it.qty * it.harga)})`, cols[0], y);
+      doc.setFontSize(8.5); doc.setTextColor(...INK); y += 3.6;
+    }
+    y += 1.6;
     doc.setDrawColor(235); doc.line(M, y - 2.4, R, y - 2.4);
   }
   if (!(r.items || []).length) { doc.setTextColor(...GREY); doc.text('-', cols[0], y); y += 5; }
@@ -192,7 +201,8 @@ export async function receiptPDF(r, url) {
     doc.setTextColor(...INK); doc.text(v, R - 2, y, { align: 'right' }); y += big ? 6.5 : 4.6;
   };
   tot('Subtotal', rp(r.subtotal));
-  if (r.diskon) tot('Diskon', '- ' + rp(r.diskon));
+  if (r.diskonItem) tot('Diskon item', '- ' + rp(r.diskonItem));
+  if (r.diskon) tot('Diskon nota', '- ' + rp(r.diskon));
   doc.setDrawColor(...INK); doc.setLineWidth(0.4); doc.line(R - 54, y - 2.6, R, y - 2.6); y += 2;
   tot('TOTAL', rp(r.total), true);
   tot('Dibayar', rp(r.dibayar));

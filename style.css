@@ -657,3 +657,24 @@ body.public { min-height: 100vh; display: flex; flex-direction: column; }
 .hint a.btn, .hint.m a.btn { color: #fff; }
 .idx-hint { line-height: 1.6; }
 .idx-hint .btn { margin: 8px 0 4px; }
+
+/* ---------- v2.5: penjualan & diskon ---------- */
+.sale-badge { display: inline-flex; align-items: center; gap: 6px; font-family: var(--head); font-style: italic; font-weight: 800; font-size: 16px; letter-spacing: .06em; background: var(--red); color: #fff; padding: 4px 12px; clip-path: var(--cut); }
+.sale-badge svg.i { width: 16px; height: 16px; }
+.sale-badge.sm { font-size: 12px; padding: 2px 8px; }
+.sale-badge.sm svg.i { width: 13px; height: 13px; }
+.disc-line { color: var(--c-batal); font-size: 12px; font-weight: 600; }
+.totals .row.disc span:last-child { color: var(--c-batal); }
+.disc-head { display: grid; gap: 2px; padding: 12px 14px; background: var(--panel-2); border-left: 3px solid var(--red); }
+.disc-head span { color: var(--text-2); }
+.disc-head small { color: var(--muted); }
+.appr-list { display: grid; gap: 12px; }
+.appr { display: grid; gap: 10px; border-left: 4px solid var(--warn); }
+.appr.disetujui { border-left-color: var(--ok); } .appr.ditolak { border-left-color: var(--red); } .appr.kedaluwarsa { border-left-color: var(--line); opacity: .8; }
+.appr-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.appr-top b { display: block; font-size: 15px; }
+.appr-top small { color: var(--muted); font-size: 12px; }
+.appr-amt { text-align: right; }
+.appr-amt b { font-family: var(--head); font-style: italic; font-size: 24px; color: var(--c-batal); }
+.appr-why { margin: 0; padding: 10px 12px; background: var(--bg-2); border-left: 3px solid var(--line); font-style: italic; color: var(--text-2); }
+.kw-disc { font-size: 11px; color: #c00500; }

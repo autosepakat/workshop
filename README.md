@@ -1,4 +1,4 @@
-# AutoSepakat Workshop v2.4.3
+# AutoSepakat Workshop v2.5
 
 Alamat aplikasi: **https://autosepakat.web.id**
 
@@ -205,3 +205,13 @@ https://autosepakat-5d3e7.firebaseapp.com/*
 Menu **Panduan** di aplikasi berisi cara pakai setiap menu, disesuaikan dengan peran yang login (Management/Admin, Kasir, Mekanik). Tombol **?** di pojok kanan atas setiap halaman langsung membuka panduan halaman tersebut. Tombol **Cetak / PDF** di halaman Panduan untuk membagikan panduan ke staf.
 
 **Pengeluaran:** kategori *Pembelian Sparepart* dan *Komisi Mekanik* tidak bisa dipilih saat input manual — keduanya tercatat otomatis lewat **Sparepart › +Stok** dan **Komisi Mekanik › Bayar**, sehingga tidak ada pencatatan ganda.
+
+## Pembaruan v2.5 — Jual Sparepart & Diskon
+
+**Langkah setelah upload:** tempel ulang isi `firestore.rules` di Firebase › Firestore › Rules › **Publish** (wajib — aturan baru mengunci diskon agar kasir tidak bisa memasangnya sendiri, dan menambah koleksi `discountRequests`).
+
+- **Jual Sparepart** — penjualan tanpa servis: pilih barang → bayar → stok terpotong, kwitansi WA/PDF, masuk laporan (tanpa mekanik & komisi).
+- **Diskon per item & per nota** — tercetak di nota & kwitansi, terpisah di Laporan dan Excel (diskon jasa, sparepart, nota).
+- **Kasir mengajukan diskon → Management menyetujui** dari menu **Persetujuan Diskon** (berbunyi + notifikasi). Setelah disetujui, layar kasir otomatis berubah. Admin/Management bisa langsung memberi diskon.
+- **Komisi mekanik** dihitung dari nilai jasa setelah diskon item.
+- Notifikasi push permintaan diskon saat aplikasi ditutup ikut aktif bila fitur push (Blaze + Cloud Functions) sudah dipasang — deploy ulang functions.

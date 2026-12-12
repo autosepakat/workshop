@@ -37,6 +37,7 @@ const DEFAULT_SETTINGS = {
 };
 
 const STATUS = {
+  draft: { label: 'Draft', cls: 's-antri', color: '#6b7280' },
   antri: { label: 'Antri', cls: 's-antri', color: '#1d4ed8' },
   dikerjakan: { label: 'Dikerjakan', cls: 's-kerja', color: '#d97706' },
   selesai: { label: 'Selesai', cls: 's-selesai', color: '#15803d' },
@@ -56,7 +57,9 @@ const empty = (msg) => `<div class="empty">${icon('box')}<p>${esc(msg)}</p></div
 const NAV = [
   ['dashboard', 'Dashboard', 'dashboard'],
   ['servis', 'Servis', 'wrench'],
+  ['jual', 'Jual Sparepart', 'cart'],
   ['booking', 'Booking', 'calendar'],
+  ['persetujuan', 'Persetujuan Diskon', 'tag', 'admin'],
   ['pelanggan', 'Pelanggan', 'users'],
   ['sparepart', 'Sparepart', 'box'],
   ['jasa', 'Daftar Jasa', 'tag'],
@@ -357,12 +360,13 @@ function showApp() {
   $('#logoutBtn').onclick = async () => {
     if (!(await confirmBox('Keluar dari aplikasi?', 'Keluar'))) return;
     audit('Keluar aplikasi');
-    S.bookWatch?.(); S.bookWatch = null;
+    S.bookWatch?.(); S.bookWatch = null; S.apprWatch?.(); S.apprWatch = null;
     const tk = localStorage.getItem('as_push');
     if (tk) { await db.remove('pushTokens', tk).catch(() => {}); localStorage.removeItem('as_push'); }
     db.logout();
   };
   if (!isMekanik()) { refreshBadges(); startBookingWatch(); }
+  if (isAdmin()) startApprovalWatch();
 }
 
 // Badge menu dihitung dengan "count" (hemat kuota, tidak membaca isi data)
@@ -416,6 +420,25 @@ async function notifyBooking(list) {
   toast('🔔 ' + title);
   showSysNotif(title, body, 'booking-' + b.id);
   if ((location.hash || '').startsWith('#booking') || (location.hash || '#dashboard') === '#dashboard') router();
+}
+function startApprovalWatch() {
+  S.apprWatch?.();
+  let known = null;
+  S.apprWatch = db.watchQ('discountRequests', [['status', '==', 'menunggu']], (rows) => {
+    setBadge('persetujuan', rows.length);
+    if (known) {
+      const fresh = rows.filter((r) => !known.has(r.id));
+      if (fresh.length) {
+        const r = fresh[0];
+        const title = fresh.length > 1 ? `${fresh.length} permintaan diskon` : `Permintaan diskon dari ${showName(r.requestedNama)}`;
+        const body = `${r.itemNama}: − ${rp(r.nilai)} (${r.persen}%) · ${r.label || r.orderNo} — "${r.alasan || ''}"`;
+        beep(); toast('🔔 ' + title);
+        showSysNotif(title, body, 'diskon-' + r.id, './index.html#persetujuan');
+        if ((location.hash || '').startsWith('#persetujuan')) {} // halaman sudah realtime
+      }
+    }
+    known = new Set(rows.map((r) => r.id));
+  }, () => {});
 }
 const notifState = () => (!('Notification' in window) ? 'unsupported' : Notification.permission);
 async function enableNotifications() {
@@ -480,6 +503,8 @@ const routes = {
   pengeluaran: pageExpenses,
   komisi: pageKomisi,
   aktivitas: pageAudit,
+  jual: pageSaleNew,
+  persetujuan: pageApprovals,
   panduan: pageGuide,
   pengaturan: pageSettings,
 };
@@ -488,7 +513,7 @@ const navOf = { order: 'servis', 'servis-baru': 'servis' };
 const routesMek = { saya: pageMekHome, pekerjaan: pageMekJobs, penghasilan: pageMekPay, akun: pageMekAccount, panduan: pageGuide };
 // Tombol "?" di pojok atas → bagian panduan yang sesuai halaman
 const HELP_OF = { dashboard: 'dashboard', servis: 'servis', 'servis-baru': 'servis', order: 'servis', booking: 'booking', pelanggan: 'pelanggan',
-  sparepart: 'sparepart', jasa: 'jasa', mekanik: 'mekanik-admin', laporan: 'laporan', pengeluaran: 'pengeluaran', komisi: 'komisi', aktivitas: 'aktivitas',
+  sparepart: 'sparepart', jasa: 'jasa', jual: 'jual', persetujuan: 'diskon', mekanik: 'mekanik-admin', laporan: 'laporan', pengeluaran: 'pengeluaran', komisi: 'komisi', aktivitas: 'aktivitas',
   saya: 'mek-beranda', pekerjaan: 'mek-pekerjaan', penghasilan: 'mek-gaji', akun: 'akun' };
 async function router() {
   S.unsub?.(); S.unsub = null;
@@ -515,13 +540,13 @@ async function router() {
    DASHBOARD
    ========================================================= */
 async function pageDashboard() {
-  setTitle('Dashboard', `<a class="btn primary" href="#servis-baru">${icon('plus')}<span>Servis Baru</span></a>`);
+  setTitle('Dashboard', `<a class="btn" href="#jual">${icon('cart')}<span>Jual</span></a><a class="btn primary" href="#servis-baru">${icon('plus')}<span>Servis Baru</span></a>`);
   const t = today();
   const [s0, e0] = rangeISO(t, t);
   // Hanya data yang dibutuhkan: antrean aktif + transaksi hari ini (bukan seluruh riwayat)
   const [aktifRaw, masuk, paidToday, parts, bookBaru, bookToday] = await Promise.all([
     db.find('orders', [['status', 'in', ACTIVE]]),
-    db.count('orders', [['createdAt', '>=', s0], ['createdAt', '<=', e0]]),
+    db.find('orders', [['createdAt', '>=', s0], ['createdAt', '<=', e0]]).then((r) => r.filter((o) => !isJual(o)).length),
     db.find('orders', [['paidAt', '>=', s0], ['paidAt', '<=', e0]]),
     db.list('parts'),
     db.find('bookings', [['status', '==', 'baru']]),
@@ -593,11 +618,11 @@ async function findOrdersByPlate(q) {
 }
 
 async function pageOrders() {
-  setTitle('Servis', `<a class="btn primary" href="#servis-baru">${icon('plus')}<span>Servis Baru</span></a>`);
+  setTitle('Servis', `<a class="btn" href="#jual">${icon('cart')}<span>Jual Sparepart</span></a><a class="btn primary" href="#servis-baru">${icon('plus')}<span>Servis Baru</span></a>`);
   const TABS = [['aktif', 'Aktif'], ['antri', 'Antri'], ['dikerjakan', 'Dikerjakan'], ['selesai', 'Selesai'], ['lunas', 'Lunas'], ['batal', 'Batal'], ['semua', 'Semua']];
   const PERIOD_TABS = ['lunas', 'batal', 'semua'];
-  const active = await db.find('orders', [['status', 'in', ACTIVE]]);
-  setBadge('servis', active.length);
+  const active = await db.find('orders', [['status', 'in', [...ACTIVE, 'draft']]]);
+  setBadge('servis', active.filter((o) => o.status !== 'draft').length);
   let periodRows = null, periodKey = '', allSearch = null;
 
   view.innerHTML = `
@@ -642,7 +667,7 @@ async function pageOrders() {
       .sort((a, b) => (b.paidAt || b.createdAt || '').localeCompare(a.paidAt || a.createdAt || ''));
     $('#list').innerHTML = note + (rows.length ? table([
       { label: 'No. WO', render: (o) => `<b>${esc(o.no)}</b><div class="muted small">${fmtDT(o.createdAt)}</div>` },
-      { label: 'Kendaraan', render: (o) => `${plate(o.nopol)}<div class="small">${esc(o.kendaraan || '')}</div>` },
+      { label: 'Kendaraan', render: (o) => (isJual(o) ? `<span class="sale-badge sm">${icon('cart')}Penjualan</span>` : `${plate(o.nopol)}<div class="small">${esc(o.kendaraan || '')}</div>`) },
       { label: 'Pelanggan', render: (o) => esc(o.customerNama || '-') },
       { label: 'Mekanik', render: (o) => esc(o.mechanicNama || '—') },
       { label: 'Status', render: (o) => chip(o.status) },
@@ -794,32 +819,47 @@ async function pageOrderNew() {
   });
 }
 
-function genNo() {
+function genNo(prefix = 'WO') {
   const d = new Date();
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let r = '';
   for (let i = 0; i < 4; i++) r += chars[Math.floor(Math.random() * chars.length)];
-  return `WO${String(d.getFullYear()).slice(2)}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${r}`;
+  return `${prefix}${String(d.getFullYear()).slice(2)}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${r}`;
 }
 
-/* ---------- Detail Work Order ---------- */
+/* ---------- Diskon: helper bersama ---------- */
+const newUid = () => Math.random().toString(36).slice(2, 10);
+const itemDisc = (o, it) => (it?.uid ? Math.min(Number(o.diskonItem?.[it.uid]) || 0, it.qty * it.harga) : 0);
+const lineNet = (o, it) => it.qty * it.harga - itemDisc(o, it);
+const discTotal = (o) => sum(o.items || [], (it) => itemDisc(o, it)) + (Number(o.diskon) || 0);
+const calcTotal = (o) => Math.max(0, sum(o.items || [], (it) => it.qty * it.harga) - discTotal(o));
+const isJual = (o) => o?.jenis === 'jual';
+const orderLabel = (o) => (isJual(o) ? `${o.no} · Penjualan` : `${o.no} · ${o.nopol}`);
+const EDITABLE = ['antri', 'dikerjakan', 'draft'];
+
+/* ---------- Detail Work Order / Penjualan Langsung ---------- */
 async function pageOrder(id) {
   const [o, parts, jasa, mechanics] = await Promise.all([db.get('orders', id), db.list('parts'), db.list('services'), db.list('mechanics')]);
-  if (!o) { setTitle('Servis'); view.innerHTML = empty('Work order tidak ditemukan.'); return; }
+  if (!o) { setTitle('Servis'); view.innerHTML = empty('Transaksi tidak ditemukan.'); return; }
+  o.id = id;
   o.items ||= [];
+  o.items.forEach((it) => { it.uid ||= newUid(); });
+  const jual = isJual(o);
   const partMap = Object.fromEntries(parts.map((p) => [p.id, p]));
+  let pending = []; // permintaan diskon yang menunggu persetujuan
 
   const calc = () => {
     const jasaT = sum(o.items.filter((i) => i.type === 'jasa'), (i) => i.qty * i.harga);
     const partT = sum(o.items.filter((i) => i.type === 'part'), (i) => i.qty * i.harga);
-    return { jasaT, partT, total: Math.max(0, jasaT + partT - (Number(o.diskon) || 0)) };
+    const dItem = sum(o.items, (it) => itemDisc(o, it));
+    return { jasaT, partT, dItem, total: calcTotal(o) };
   };
   const persistItems = async () => {
-    o.total = calc().total;
-    await db.update('orders', id, { items: o.items, total: o.total, diskon: Number(o.diskon) || 0 });
+    o.total = calcTotal(o);
+    await db.update('orders', id, { items: o.items, total: o.total });
   };
   const setStatus = async (status, extra = {}) => {
-    const patch = { status, ...extra, total: calc().total };
+    const patch = { status, ...extra, total: calcTotal(o) };
     const k = orderKeys({ ...o, ...patch });
     patch.aktif = k.aktif; patch.bulanBayar = k.bulanBayar;
     if (!o.bulanMasuk) patch.bulanMasuk = k.bulanMasuk;
@@ -843,20 +883,33 @@ async function pageOrder(id) {
     }
     o.stokDipotong = false;
   };
+  const pendFor = (uid) => pending.find((p) => p.itemUid === uid);
+  const canDisc = () => EDITABLE.includes(o.status) || o.status === 'selesai';
 
   function itemsTable(editable) {
-    return `<div class="table-wrap"><table class="tbl items"><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Harga</th><th class="r">Jumlah</th>${editable ? '<th></th>' : ''}</tr></thead><tbody>
-    ${o.items.map((it, i) => `<tr>
+    return `<div class="table-wrap"><table class="tbl items"><thead><tr><th>Item</th><th class="r">Qty</th><th class="r">Harga</th><th class="r">Jumlah</th><th></th></tr></thead><tbody>
+    ${o.items.map((it, i) => {
+      const d = itemDisc(o, it), pd = pendFor(it.uid);
+      return `<tr>
       <td data-label="Item"><span class="tag ${it.type}">${it.type === 'jasa' ? 'Jasa' : 'Part'}</span> ${esc(it.nama)}${it.kode ? `<div class="muted small">${esc(it.kode)}</div>` : ''}</td>
       <td class="r" data-label="Qty">${editable ? `<input type="number" min="1" step="1" value="${it.qty}" data-qty="${i}" class="inp-sm r">` : num(it.qty)}</td>
       <td class="r" data-label="Harga">${editable && isAdmin() ? `<input type="number" min="0" step="500" value="${it.harga}" data-price="${i}" class="inp-md r">` : rp(it.harga)}</td>
-      <td class="r" data-label="Jumlah"><b>${rp(it.qty * it.harga)}</b></td>
-      ${editable ? `<td class="r" data-label=""><button class="icon-btn" data-rm="${i}" title="Hapus">${icon('trash')}</button></td>` : ''}
-    </tr>`).join('')}</tbody></table></div>`;
+      <td class="r" data-label="Jumlah">${d ? `<s class="muted small">${rp(it.qty * it.harga)}</s><div class="disc-line">− ${rp(d)}</div>` : ''}<b>${rp(lineNet(o, it))}</b>${pd ? `<div><span class="chip s-kerja">Diskon ${rp(pd.nilai)} menunggu</span></div>` : ''}</td>
+      <td class="r nowrap" data-label="">${canDisc() ? `<button class="icon-btn" data-disc="${i}" title="${isAdmin() ? 'Diskon item' : 'Minta diskon'}">${icon('tag')}</button>` : ''}${editable ? `<button class="icon-btn" data-rm="${i}" title="Hapus">${icon('trash')}</button>` : ''}</td>
+    </tr>`;
+    }).join('')}</tbody></table></div>`;
   }
 
   function actionsHTML() {
     const a = (act, label, ic, cls = '') => `<button class="btn ${cls}" data-act="${act}">${icon(ic)}${label}</button>`;
+    if (jual) {
+      switch (o.status) {
+        case 'draft': return a('pay', 'Terima Pembayaran', 'cash', 'primary') + a('print', 'Cetak Estimasi', 'printer') + a('cancel', 'Batalkan Penjualan', 'x', 'ghost danger');
+        case 'lunas': return a('receipt', 'Kwitansi PDF & WhatsApp', 'receipt', 'primary') + a('print', 'Cetak Nota', 'printer') + (isAdmin() ? a('unpay', 'Batalkan Pembayaran', 'undo', 'ghost danger') : '') + (isSuper() ? a('delete', 'Hapus (Management)', 'trash', 'ghost danger') : '');
+        case 'batal': return a('reactivate', 'Aktifkan Lagi', 'undo', 'dark') + (isAdmin() ? a('delete', 'Hapus', 'trash', 'ghost danger') : '');
+        default: return '';
+      }
+    }
     switch (o.status) {
       case 'antri': return a('start', 'Mulai Kerjakan', 'play', 'dark') + a('cancel', 'Batalkan WO', 'x', 'ghost danger') + (isAdmin() ? a('delete', 'Hapus WO', 'trash', 'ghost danger') : '');
       case 'dikerjakan': return a('finish', 'Tandai Selesai', 'check', 'ok') + a('print', 'Cetak Estimasi', 'printer') + (isAdmin() ? a('cancel', 'Batalkan WO', 'x', 'ghost danger') : '');
@@ -867,16 +920,20 @@ async function pageOrder(id) {
     }
   }
 
-  function draw() {
-    setTitle(o.no, `<a class="btn ghost" href="#servis">${icon('back')}<span>Kembali</span></a>`);
-    const editable = ['antri', 'dikerjakan'].includes(o.status);
-    const closed = ['lunas', 'batal'].includes(o.status);
-    const { jasaT, partT, total } = calc();
+  function headHTML(closed) {
+    if (jual) return `
+          <div class="wo-head">
+            <div class="wo-id"><span class="sale-badge">${icon('cart')}PENJUALAN</span><div><div class="big">${esc(o.customerNama || 'Pembeli Umum')}</div><div class="muted small">${esc(o.no)} · ${fmtDT(o.createdAt)}</div></div></div>
+            ${chip(o.status)}
+          </div>
+          ${o.status === 'batal' ? '<div class="hint err">Penjualan ini dibatalkan.</div>' : ''}
+          <dl class="info-list">
+            <dt>Pembeli</dt><dd>${esc(o.customerNama || 'Pembeli Umum')}${o.hp ? ` · <a href="${waLink(o.hp)}" target="_blank" rel="noopener">${esc(o.hp)}</a>` : ''}</dd>
+            ${o.catatan ? `<dt>Catatan</dt><dd class="pre">${esc(o.catatan)}</dd>` : ''}
+          </dl>
+          ${!closed ? `<button class="btn sm" id="btnEditInfo">${icon('edit')}Ubah pembeli</button>` : ''}`;
     const step = { antri: 0, dikerjakan: 1, selesai: 2, lunas: 3 }[o.status] ?? -1;
-    view.innerHTML = `
-    <div class="wo-grid">
-      <div class="stack">
-        <section class="card">
+    return `
           <div class="wo-head">
             <div class="wo-id">${plate(o.nopol)}<div><div class="big">${esc(o.kendaraan || '-')}</div><div class="muted small">${esc(o.no)} · masuk ${fmtDT(o.createdAt)}</div></div></div>
             ${chip(o.status)}
@@ -885,33 +942,48 @@ async function pageOrder(id) {
           <div class="progress">${[0, 1, 2, 3].map((i) => `<div class="${i <= step ? 'on' : ''}"></div>`).join('')}</div>
           <div class="progress-labels"><span>Antri</span><span>Dikerjakan</span><span>Selesai</span><span>Lunas</span></div>`}
           <dl class="info-list">
-            <dt>Pelanggan</dt><dd><a href="#pelanggan/${o.customerId}">${esc(o.customerNama)}</a>${o.hp ? ` · <a href="${waLink(o.hp)}" target="_blank" rel="noopener">${esc(o.hp)}</a>` : ''}</dd>
+            <dt>Pelanggan</dt><dd>${o.customerId ? `<a href="#pelanggan/${o.customerId}">${esc(o.customerNama)}</a>` : esc(o.customerNama || '-')}${o.hp ? ` · <a href="${waLink(o.hp)}" target="_blank" rel="noopener">${esc(o.hp)}</a>` : ''}</dd>
             <dt>Kilometer</dt><dd>${o.km ? num(o.km) + ' km' : '-'}</dd>
             <dt>Keluhan</dt><dd class="pre">${esc(o.keluhan || '-')}</dd>
             <dt>Estimasi selesai</dt><dd>${o.estimasi ? fmtDT(o.estimasi) : '-'}</dd>
             <dt>Mekanik</dt><dd>${closed ? esc(o.mechanicNama || '-') : `<select id="selMech" class="inline-select"><option value="">— Pilih mekanik —</option>${mechanics.filter((m) => m.aktif !== false || m.id === o.mechanicId).map((m) => `<option value="${m.id}" ${m.id === o.mechanicId ? 'selected' : ''}>${esc(m.nama)}</option>`).join('')}</select>`}</dd>
             ${o.catatan ? `<dt>Catatan</dt><dd class="pre">${esc(o.catatan)}</dd>` : ''}
           </dl>
-          ${!closed ? `<button class="btn sm" id="btnEditInfo">${icon('edit')}Ubah info</button>` : ''}
-        </section>
+          ${!closed ? `<button class="btn sm" id="btnEditInfo">${icon('edit')}Ubah info</button>` : ''}`;
+  }
+
+  function draw() {
+    setTitle(o.no, `<a class="btn ghost" href="#servis">${icon('back')}<span>Kembali</span></a>`);
+    const editable = EDITABLE.includes(o.status);
+    const closed = ['lunas', 'batal'].includes(o.status);
+    const { jasaT, partT, dItem, total } = calc();
+    const pNota = pendFor('');
+    view.innerHTML = `
+    <div class="wo-grid">
+      <div class="stack">
+        <section class="card">${headHTML(closed)}</section>
         <section class="card flush">
-          <div class="card-head pad"><h2>Jasa & Sparepart</h2>${editable ? `<div class="btn-row"><button class="btn sm" id="addJasa">${icon('plus')}Jasa</button><button class="btn sm" id="addPart">${icon('plus')}Sparepart</button></div>` : ''}</div>
-          ${o.items.length ? itemsTable(editable) : `<div class="empty small-empty"><p>Belum ada item.${editable ? ' Tambahkan jasa atau sparepart yang dikerjakan.' : ''}</p></div>`}
+          <div class="card-head pad"><h2>${jual ? 'Sparepart Dibeli' : 'Jasa & Sparepart'}</h2>${editable ? `<div class="btn-row">${jual ? '' : `<button class="btn sm" id="addJasa">${icon('plus')}Jasa</button>`}<button class="btn sm" id="addPart">${icon('plus')}Sparepart</button></div>` : ''}</div>
+          ${o.items.length ? itemsTable(editable) : `<div class="empty small-empty"><p>Belum ada item.${editable ? (jual ? ' Tambahkan sparepart yang dibeli.' : ' Tambahkan jasa atau sparepart yang dikerjakan.') : ''}</p></div>`}
           ${o.status === 'selesai' ? '<div class="hint m">Item terkunci karena servis sudah selesai (stok sudah dipotong). Klik “Buka Kembali” untuk mengubah.</div>' : ''}
+          ${canDisc() && o.items.length ? `<p class="muted small pad">${icon('tag')} Ketuk ikon label pada item untuk ${isAdmin() ? 'memberi diskon' : 'mengajukan diskon (perlu persetujuan Management)'}.</p>` : ''}
         </section>
       </div>
       <aside class="stack sticky">
         <section class="card">
           <h2>Ringkasan Biaya</h2>
           <div class="totals">
-            <div class="row"><span>Jasa</span><span>${rp(jasaT)}</span></div>
+            ${jual ? '' : `<div class="row"><span>Jasa</span><span>${rp(jasaT)}</span></div>`}
             <div class="row"><span>Sparepart</span><span>${rp(partT)}</span></div>
-            <div class="row"><span>Diskon</span>${closed || !isAdmin() ? `<span>− ${rp(o.diskon)}</span>` : `<input id="diskon" type="number" min="0" step="1000" value="${Number(o.diskon) || 0}" class="inp-md r">`}</div>
+            ${dItem ? `<div class="row disc"><span>Diskon item</span><span>− ${rp(dItem)}</span></div>` : ''}
+            <div class="row"><span>Diskon nota</span>${closed || !isAdmin() ? `<span>− ${rp(o.diskon)}</span>` : `<input id="diskon" type="number" min="0" step="1000" value="${Number(o.diskon) || 0}" class="inp-md r">`}</div>
+            ${!isAdmin() && canDisc() ? (pNota ? `<div class="row"><span class="chip s-kerja">Diskon nota ${rp(pNota.nilai)} menunggu</span></div>` : `<button class="btn sm ghost" id="reqNota">${icon('tag')}Minta diskon nota</button>`) : ''}
             <div class="row grand"><span>Total</span><span>${rp(total)}</span></div>
             ${o.status === 'lunas' ? `<div class="row"><span>Dibayar (${esc(o.metodeBayar)})</span><span>${rp(o.dibayar)}</span></div>
               <div class="row"><span>Kembali</span><span>${rp(o.kembali)}</span></div>
               <div class="muted small">Lunas ${fmtDT(o.paidAt)}${o.kasir ? ' · kasir ' + esc(showName(o.kasir)) : ''}</div>` : ''}
           </div>
+          ${pending.length ? `<div class="hint warn">${pending.length} permintaan diskon menunggu persetujuan Management. Halaman ini otomatis diperbarui.</div>` : ''}
         </section>
         <section class="card"><h2>Tindakan</h2><div class="actions-stack">${actionsHTML()}</div></section>
       </aside>
@@ -924,17 +996,63 @@ async function pageOrder(id) {
       const m = mechanics.find((x) => x.id === e.target.value);
       o.mechanicId = m?.id || ''; o.mechanicNama = m?.nama || '';
       await db.update('orders', id, { mechanicId: o.mechanicId, mechanicNama: o.mechanicNama });
-      audit('Ganti mekanik WO', `${o.no} · ${o.nopol}`, o.mechanicNama || '(kosong)');
+      audit('Ganti mekanik WO', orderLabel(o), o.mechanicNama || '(kosong)');
       toast('Mekanik diperbarui');
     });
-    $('#diskon')?.addEventListener('change', async (e) => { const old = Number(o.diskon) || 0; const nv = Math.max(0, Number(e.target.value) || 0); if (nv === old) return; o.diskon = nv; await persistItems(); audit('Ubah diskon', `${o.no} · ${o.nopol}`, `${rp(old)} → ${rp(o.diskon)}`); draw(); });
+    $('#diskon')?.addEventListener('change', async (e) => {
+      const old = Number(o.diskon) || 0; const nv = Math.max(0, Number(e.target.value) || 0); if (nv === old) return;
+      o.diskon = nv; o.total = calcTotal(o); await db.update('orders', id, { diskon: nv, total: o.total });
+      audit('Ubah diskon nota', orderLabel(o), `${rp(old)} → ${rp(nv)}`); draw();
+    });
+    $('#reqNota')?.addEventListener('click', () => discountModal(null));
     $('#addJasa')?.addEventListener('click', openJasa);
     $('#addPart')?.addEventListener('click', openPart);
     $('#btnEditInfo')?.addEventListener('click', editInfo);
-    $$('[data-qty]').forEach((inp) => inp.addEventListener('change', async () => { const it = o.items[+inp.dataset.qty], old = it.qty; const nv = Math.max(1, Number(inp.value) || 1); if (nv === old) return; it.qty = nv; await persistItems(); audit('Ubah qty item', `${o.no} · ${o.nopol}`, `${it.nama}: ${old} → ${it.qty}`); draw(); }));
-    $$('[data-price]').forEach((inp) => inp.addEventListener('change', async () => { const it = o.items[+inp.dataset.price], old = it.harga; const nv = Math.max(0, Number(inp.value) || 0); if (nv === old) return; it.harga = nv; await persistItems(); audit('Ubah harga item', `${o.no} · ${o.nopol}`, `${it.nama}: ${rp(old)} → ${rp(it.harga)}`); draw(); }));
-    $$('[data-rm]').forEach((b) => b.addEventListener('click', async () => { const [it] = o.items.splice(+b.dataset.rm, 1); await persistItems(); audit('Hapus item WO', `${o.no} · ${o.nopol}`, `${it.nama} x${it.qty} @ ${rp(it.harga)}`); draw(); }));
+    $$('[data-qty]').forEach((inp) => inp.addEventListener('change', async () => { const it = o.items[+inp.dataset.qty], old = it.qty; const nv = Math.max(1, Number(inp.value) || 1); if (nv === old) return; it.qty = nv; await persistItems(); audit('Ubah qty item', orderLabel(o), `${it.nama}: ${old} → ${it.qty}`); draw(); }));
+    $$('[data-price]').forEach((inp) => inp.addEventListener('change', async () => { const it = o.items[+inp.dataset.price], old = it.harga; const nv = Math.max(0, Number(inp.value) || 0); if (nv === old) return; it.harga = nv; await persistItems(); audit('Ubah harga item', orderLabel(o), `${it.nama}: ${rp(old)} → ${rp(it.harga)}`); draw(); }));
+    $$('[data-rm]').forEach((b) => b.addEventListener('click', async () => { const [it] = o.items.splice(+b.dataset.rm, 1); await persistItems(); audit('Hapus item', orderLabel(o), `${it.nama} x${it.qty} @ ${rp(it.harga)}`); draw(); }));
+    $$('[data-disc]').forEach((b) => b.addEventListener('click', () => discountModal(o.items[+b.dataset.disc])));
     $$('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act, b)));
+  }
+
+  // Diskon: Admin/Management langsung; Kasir mengajukan ke Management
+  function discountModal(it) {
+    const base = it ? it.qty * it.harga : sum(o.items, (x) => lineNet(o, x));
+    const cur = it ? itemDisc(o, it) : Number(o.diskon) || 0;
+    if (!isAdmin() && pendFor(it ? it.uid : '')) return toast('Permintaan diskon untuk ini masih menunggu persetujuan.', 'err');
+    modal({
+      title: isAdmin() ? (it ? 'Diskon Item' : 'Diskon Nota') : 'Ajukan Diskon', submit: isAdmin() ? 'Terapkan diskon' : 'Kirim ke Management',
+      body: `<div class="disc-head"><b>${esc(it ? it.nama : 'Seluruh nota')}</b><span>${it ? `${num(it.qty)} × ${rp(it.harga)} = ` : 'Subtotal '}${rp(base)}</span>${cur ? `<small>Diskon saat ini: ${rp(cur)}</small>` : ''}</div>
+        <div class="grid-form">
+          ${field({ name: 'mode', label: 'Jenis diskon', type: 'select', options: [['rp', 'Nominal (Rp)'], ['pct', 'Persen (%)']] })}
+          ${field({ name: 'nilai', label: 'Besar diskon', type: 'number', step: 1, required: true, attrs: 'min="0"' }, cur || '')}
+          ${field({ name: 'alasan', label: isAdmin() ? 'Catatan (opsional)' : 'Alasan diskon', full: true, required: !isAdmin(), placeholder: 'Contoh: pelanggan langganan, promo, barang cacat kemasan' })}
+        </div>
+        <div class="pay-change"><span>Potongan</span><strong id="dPrev">Rp 0</strong></div>
+        ${isAdmin() ? '' : '<p class="muted small">Diskon baru berlaku setelah disetujui Management. Halaman akan diperbarui otomatis.</p>'}`,
+      onOpen(form) {
+        const prev = () => { const v = Number(form.nilai.value) || 0; const n = form.mode.value === 'pct' ? Math.round(base * Math.min(v, 100) / 100) : Math.min(v, base); $('#dPrev', form).textContent = `${rp(n)} → total item ${rp(base - n)}`; };
+        form.nilai.oninput = prev; form.mode.onchange = prev; prev();
+      },
+      onSubmit: async (d) => {
+        const n = d.mode === 'pct' ? Math.round(base * Math.min(d.nilai, 100) / 100) : Math.min(Number(d.nilai) || 0, base);
+        const pct = base ? Math.round((n / base) * 1000) / 10 : 0;
+        if (isAdmin()) {
+          if (it) { o.diskonItem = { ...(o.diskonItem || {}), [it.uid]: n }; } else o.diskon = n;
+          o.total = calcTotal(o);
+          await db.update('orders', id, { items: o.items, ...(it ? { diskonItem: o.diskonItem } : { diskon: n }), total: o.total });
+          audit(it ? 'Diskon item' : 'Diskon nota', orderLabel(o), `${it ? it.nama + ': ' : ''}${rp(n)} (${pct}%)${d.alasan ? ' · ' + d.alasan : ''}`);
+          toast('Diskon diterapkan'); draw();
+        } else {
+          if (n <= 0) { toast('Isi besar diskon', 'err'); return false; }
+          await persistItems(); // pastikan ID item tersimpan
+          const req = { orderId: id, orderNo: o.no, jenisTransaksi: jual ? 'jual' : 'servis', label: orderLabel(o), itemUid: it ? it.uid : '', itemNama: it ? it.nama : 'Seluruh nota', dasar: base, nilai: n, persen: pct, alasan: d.alasan, status: 'menunggu', requestedBy: S.user.uid, requestedNama: S.staff?.nama || '' };
+          await db.add('discountRequests', req);
+          audit('Ajukan diskon', orderLabel(o), `${req.itemNama}: ${rp(n)} (${pct}%) · ${d.alasan}`);
+          toast('Permintaan diskon dikirim ke Management');
+        }
+      },
+    });
   }
 
   async function act(a, btn) {
@@ -950,25 +1068,33 @@ async function pageOrder(id) {
         toast('Servis selesai — stok sparepart dipotong');
       } else if (a === 'reopen') { await restore(); await setStatus('dikerjakan', { stokDipotong: false }); toast('Work order dibuka kembali, stok dikembalikan'); }
       else if (a === 'cancel') {
-        if (!(await confirmBox('Batalkan work order ini?', 'Batalkan WO', true))) return draw();
-        await restore(); await setStatus('batal', { stokDipotong: false, batalAt: nowISO() }); toast('Work order dibatalkan');
-      } else if (a === 'reactivate') { await setStatus('antri'); }
-      else if (a === 'pay') { openPay(); }
-      else if (a === 'unpay') {
-        if (!(await confirmBox('Batalkan pembayaran? Status kembali menjadi Selesai.', 'Batalkan pembayaran', true))) return draw();
+        if (!(await confirmBox(jual ? 'Batalkan penjualan ini?' : 'Batalkan work order ini?', 'Ya, batalkan', true))) return draw();
+        await restore(); await setStatus('batal', { stokDipotong: false, batalAt: nowISO() }); toast('Dibatalkan');
+      } else if (a === 'reactivate') { await setStatus(jual ? 'draft' : 'antri'); }
+      else if (a === 'pay') {
+        if (!o.items.length) { toast('Belum ada item.', 'err'); return draw(); }
+        if (jual && !o.stokDipotong) {
+          const kurang = o.items.filter((i) => i.type === 'part' && partMap[i.refId] && (Number(partMap[i.refId].stok) || 0) < i.qty);
+          if (kurang.length && !(await confirmBox(`Stok tidak mencukupi untuk: ${kurang.map((i) => i.nama).join(', ')}. Stok akan menjadi minus. Lanjutkan?`))) return draw();
+        }
+        if (pending.length && !(await confirmBox(`Masih ada ${pending.length} permintaan diskon yang belum disetujui. Lanjut bayar tanpa diskon tersebut?`, 'Lanjut bayar'))) return draw();
+        openPay();
+      } else if (a === 'unpay') {
+        if (!(await confirmBox('Batalkan pembayaran? Status kembali seperti sebelum dibayar.', 'Batalkan pembayaran', true))) return draw();
         if (o.receiptId) await db.remove('receipts', o.receiptId).catch(() => {});
-        await setStatus('selesai', { paidAt: '', dibayar: 0, kembali: 0, metodeBayar: '', kasir: '', receiptId: '' });
+        if (jual) await restore();
+        await setStatus(jual ? 'draft' : 'selesai', { paidAt: '', dibayar: 0, kembali: 0, metodeBayar: '', kasir: '', receiptId: '', ...(jual ? { stokDipotong: false } : {}) });
       } else if (a === 'print') { printNota(o); }
       else if (a === 'receipt') { receiptModal(o); }
       else if (a === 'wa') { window.open(waLink(o.hp, waMessage(o)), '_blank', 'noopener'); }
       else if (a === 'delete') {
         if (!(await confirmBox(`Hapus permanen ${o.no}? Tindakan ini tidak bisa dibatalkan.`, 'Hapus', true))) return draw();
         await restore(); if (o.receiptId) await db.remove('receipts', o.receiptId).catch(() => {}); await db.remove('orders', id);
-        audit('Hapus work order', `${o.no} · ${o.nopol}`, `Status ${o.status} · total ${rp(o.total)} · ${o.customerNama} · item: ${(o.items || []).map((i) => i.nama + ' x' + i.qty).join(', ')}`);
-        toast('Work order dihapus'); refreshBadges(); location.hash = '#servis'; return;
+        audit(jual ? 'Hapus penjualan' : 'Hapus work order', orderLabel(o), `Status ${o.status} · total ${rp(o.total)} · ${o.customerNama} · item: ${(o.items || []).map((i) => i.nama + ' x' + i.qty).join(', ')}`);
+        toast('Dihapus'); refreshBadges(); location.hash = '#servis'; return;
       }
-      const LBL = { start: 'Mulai kerjakan WO', finish: 'Tandai WO selesai (stok dipotong)', reopen: 'Buka kembali WO (stok dikembalikan)', cancel: 'Batalkan WO', reactivate: 'Aktifkan lagi WO', unpay: 'Batalkan pembayaran' };
-      if (LBL[a]) audit(LBL[a], `${o.no} · ${o.nopol}`, `Total ${rp(o.total)}`);
+      const LBL = { start: 'Mulai kerjakan WO', finish: 'Tandai WO selesai (stok dipotong)', reopen: 'Buka kembali WO (stok dikembalikan)', cancel: jual ? 'Batalkan penjualan' : 'Batalkan WO', reactivate: 'Aktifkan lagi', unpay: 'Batalkan pembayaran' };
+      if (LBL[a]) audit(LBL[a], orderLabel(o), `Total ${rp(o.total)}`);
       draw();
     } catch (e) { toast(e.message, 'err'); draw(); }
   }
@@ -988,8 +1114,8 @@ async function pageOrder(id) {
         form.refId.onchange = () => { const j = jasa.find((x) => x.id === form.refId.value); if (j) { form.nama.value = j.nama; form.harga.value = j.harga; } };
       },
       onSubmit: async (d) => {
-        o.items.push({ type: 'jasa', refId: d.refId || '', nama: d.nama, qty: Math.max(1, d.qty || 1), harga: d.harga });
-        await persistItems(); audit('Tambah jasa ke WO', `${o.no} · ${o.nopol}`, `${d.nama} x${Math.max(1, d.qty || 1)} @ ${rp(d.harga)}`); draw(); toast('Jasa ditambahkan');
+        o.items.push({ uid: newUid(), type: 'jasa', refId: d.refId || '', nama: d.nama, qty: Math.max(1, d.qty || 1), harga: d.harga });
+        await persistItems(); audit('Tambah jasa', orderLabel(o), `${d.nama} x${Math.max(1, d.qty || 1)} @ ${rp(d.harga)}`); draw(); toast('Jasa ditambahkan');
       },
     });
   }
@@ -1020,15 +1146,31 @@ async function pageOrder(id) {
       onSubmit: async (d) => {
         const p = partMap[d.refId];
         if (!p) { toast('Pilih sparepart', 'err'); return false; }
-        const ex = o.items.find((i) => i.type === 'part' && i.refId === p.id && i.harga === d.harga);
+        const ex = o.items.find((i) => i.type === 'part' && i.refId === p.id && i.harga === d.harga && !itemDisc(o, i));
         if (ex) ex.qty += Math.max(1, d.qty || 1);
-        else o.items.push({ type: 'part', refId: p.id, kode: p.kode || '', nama: p.nama, qty: Math.max(1, d.qty || 1), harga: d.harga });
-        await persistItems(); audit('Tambah sparepart ke WO', `${o.no} · ${o.nopol}`, `${p.nama} x${Math.max(1, d.qty || 1)} @ ${rp(d.harga)}`); draw(); toast('Sparepart ditambahkan');
+        else o.items.push({ uid: newUid(), type: 'part', refId: p.id, kode: p.kode || '', nama: p.nama, qty: Math.max(1, d.qty || 1), harga: d.harga });
+        await persistItems(); audit('Tambah sparepart', orderLabel(o), `${p.nama} x${Math.max(1, d.qty || 1)} @ ${rp(d.harga)}`); draw(); toast('Sparepart ditambahkan');
       },
     });
   }
 
   function editInfo() {
+    if (jual) {
+      return modal({
+        title: 'Ubah Pembeli',
+        body: fieldsHTML([
+          { name: 'customerNama', label: 'Nama pembeli', full: true, placeholder: 'Pembeli Umum' },
+          { name: 'hp', label: 'No. WhatsApp (untuk kirim kwitansi)', type: 'tel', full: true },
+          { name: 'catatan', label: 'Catatan', type: 'textarea', full: true },
+        ], o),
+        onSubmit: async (d) => {
+          const patch = { customerNama: d.customerNama || 'Pembeli Umum', hp: d.hp, catatan: d.catatan };
+          await db.update('orders', id, patch);
+          audit('Ubah data pembeli', orderLabel(o), diffText(o, patch, ['customerNama', 'hp', 'catatan'], { customerNama: 'Nama', hp: 'HP', catatan: 'Catatan' }));
+          Object.assign(o, patch); draw(); toast('Tersimpan');
+        },
+      });
+    }
     modal({
       title: 'Ubah Info Servis',
       body: fieldsHTML([
@@ -1041,14 +1183,14 @@ async function pageOrder(id) {
         const patch = { km: d.km, keluhan: d.keluhan, catatan: d.catatan, estimasi: d.estimasi ? new Date(d.estimasi).toISOString() : '' };
         await db.update('orders', id, patch);
         if (o.vehicleId && d.km) db.update('vehicles', o.vehicleId, { kmTerakhir: d.km }).catch(() => {});
-        audit('Ubah info WO', `${o.no} · ${o.nopol}`, diffText(o, patch, ['km', 'keluhan', 'catatan'], { km: 'KM', keluhan: 'Keluhan', catatan: 'Catatan' }));
+        audit('Ubah info WO', orderLabel(o), diffText(o, patch, ['km', 'keluhan', 'catatan'], { km: 'KM', keluhan: 'Keluhan', catatan: 'Catatan' }));
         Object.assign(o, patch); draw(); toast('Info diperbarui');
       },
     });
   }
 
   function openPay() {
-    const { total } = calc();
+    const total = calcTotal(o);
     const up = (n, s) => Math.ceil(n / s) * s;
     const quick = [...new Set([total, up(total, 10000), up(total, 50000), up(total, 100000)])].filter((v) => v > 0);
     modal({
@@ -1072,17 +1214,132 @@ async function pageOrder(id) {
         await deduct();
         const mk = mechanics.find((m) => m.id === o.mechanicId);
         await setStatus('lunas', { komisi: komisiSnapshot(o, mk), metodeBayar: d.metodeBayar, dibayar: d.dibayar, kembali: d.dibayar - total, paidAt: nowISO(), kasir: S.staff?.nama || S.user.email, stokDipotong: true });
-        o.id = id;
         await ensureReceipt(o).catch((e) => console.error(e));
         draw();
-        audit('Terima pembayaran', `${o.no} · ${o.nopol}`, `${rp(total)} · ${d.metodeBayar} · dibayar ${rp(d.dibayar)}`);
+        audit('Terima pembayaran', orderLabel(o), `${rp(total)} · ${d.metodeBayar} · dibayar ${rp(d.dibayar)}`);
         toast('Pembayaran tersimpan — LUNAS');
         setTimeout(() => receiptModal(o, true), 60);
       },
     });
   }
 
-  draw();
+  // Pantau permintaan diskon untuk transaksi ini (realtime). Bila diputuskan → muat ulang data.
+  let firstWatch = true;
+  S.unsub = db.watchQ('discountRequests', [['orderId', '==', id]], async (rows) => {
+    const before = pending.map((p) => p.id).join();
+    pending = rows.filter((r) => r.status === 'menunggu');
+    const decided = rows.filter((r) => r.status !== 'menunggu' && r.keputusanAt && Date.now() - new Date(r.keputusanAt) < 60000);
+    if (!firstWatch && before !== pending.map((p) => p.id).join()) {
+      const fresh = await db.get('orders', id);
+      if (fresh) { Object.assign(o, fresh); o.items ||= []; }
+      const last = decided.sort((a, b) => (b.keputusanAt || '').localeCompare(a.keputusanAt || ''))[0];
+      if (last) { beep(); toast(last.status === 'disetujui' ? `✓ Diskon ${rp(last.nilai)} disetujui` : `✗ Diskon ditolak${last.catatanKeputusan ? ': ' + last.catatanKeputusan : ''}`, last.status === 'disetujui' ? 'ok' : 'err'); }
+    }
+    firstWatch = false;
+    if ($('.wo-grid') || !view.innerHTML.includes('wo-grid')) draw();
+  }, () => { draw(); });
+}
+
+/* =========================================================
+   PERSETUJUAN DISKON (Management & Admin)
+   ========================================================= */
+async function decideDiscount(req, approve, note = '') {
+  const o = await db.get('orders', req.orderId);
+  let status = approve ? 'disetujui' : 'ditolak';
+  if (!o || !EDITABLE.concat('selesai').includes(o.status)) status = 'kedaluwarsa';
+  if (status === 'disetujui') {
+    const patch = {};
+    if (req.itemUid) {
+      const it = (o.items || []).find((i) => i.uid === req.itemUid);
+      if (!it) status = 'kedaluwarsa';
+      else patch.diskonItem = { ...(o.diskonItem || {}), [req.itemUid]: Math.min(Number(req.nilai) || 0, it.qty * it.harga) };
+    } else patch.diskon = Number(req.nilai) || 0;
+    if (status === 'disetujui') { patch.total = calcTotal({ ...o, ...patch }); await db.update('orders', o.id, patch); }
+  }
+  await db.update('discountRequests', req.id, { status, keputusanOleh: S.staff?.nama || '', keputusanUid: S.user.uid, keputusanAt: nowISO(), catatanKeputusan: note });
+  audit(status === 'disetujui' ? 'Setujui diskon' : status === 'ditolak' ? 'Tolak diskon' : 'Diskon kedaluwarsa', req.label || req.orderNo, `${req.itemNama}: ${rp(req.nilai)} (${req.persen}%) · diajukan ${showName(req.requestedNama)}${note ? ' · ' + note : ''}`);
+  return status;
+}
+
+async function pageApprovals() {
+  if (!isAdmin()) { setTitle('Persetujuan'); view.innerHTML = empty('Halaman ini khusus Management.'); return; }
+  setTitle('Persetujuan Diskon', '<span class="live"><i></i>Live</span>');
+  let tab = 'menunggu', hist = [], histKey = '';
+  view.innerHTML = `<div class="tabs" id="tabs"></div><div id="per" hidden>${periodPicker('today')}</div><div id="list" class="appr-list"></div>`;
+  let waiting = [];
+  const card = (r) => `<article class="card appr ${r.status}">
+      <div class="appr-top"><div><b>${esc(r.itemNama)}</b><small>${esc(r.label || r.orderNo)} · ${r.jenisTransaksi === 'jual' ? 'Penjualan langsung' : 'Servis'}</small></div>
+        <div class="appr-amt"><b>− ${rp(r.nilai)}</b><small>${num(r.persen)}% dari ${rp(r.dasar)}</small></div></div>
+      <p class="appr-why">“${esc(r.alasan || '-')}”</p>
+      <div class="muted small">Diajukan ${esc(showName(r.requestedNama))} · ${fmtDT(r.createdAt)} (${timeAgo(r.createdAt)})${r.keputusanAt ? ` · ${r.status} oleh ${esc(showName(r.keputusanOleh))} ${fmtDT(r.keputusanAt)}` : ''}</div>
+      <div class="btn-row wrap">
+        ${r.status === 'menunggu' ? `<button class="btn sm ok" data-ap="${r.id}">${icon('check')}Setujui</button><button class="btn sm ghost danger" data-rj="${r.id}">${icon('x')}Tolak</button>` : chip(r.status, { disetujui: { label: 'Disetujui', cls: 's-selesai' }, ditolak: { label: 'Ditolak', cls: 's-batal' }, kedaluwarsa: { label: 'Kedaluwarsa', cls: 's-lunas' } })}
+        <a class="btn sm ghost" href="#order/${r.orderId}">Lihat transaksi</a>
+      </div></article>`;
+  const draw = async () => {
+    $('#tabs').innerHTML = `<button data-tab="menunggu" class="${tab === 'menunggu' ? 'on' : ''}">Menunggu<span>${waiting.length}</span></button><button data-tab="riwayat" class="${tab === 'riwayat' ? 'on' : ''}">Riwayat</button>`;
+    $('#per').hidden = tab !== 'riwayat';
+    let rows = waiting;
+    if (tab === 'riwayat') {
+      const from = $('#dFrom').value, to = $('#dTo').value;
+      if (histKey !== from + to) {
+        try { const [a0, a1] = rangeISO(from, to); hist = await db.find('discountRequests', [['createdAt', '>=', a0], ['createdAt', '<=', a1]]); histKey = from + to; }
+        catch (e) { $('#list').innerHTML = errHTML(e); return; }
+      }
+      rows = hist.filter((r) => r.status !== 'menunggu');
+    }
+    rows = [...rows].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+    $('#list').innerHTML = rows.length ? rows.map(card).join('') : empty(tab === 'menunggu' ? 'Tidak ada permintaan diskon yang menunggu.' : 'Tidak ada riwayat pada periode ini.');
+  };
+  $('#tabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; draw(); } };
+  $('#list').onclick = async (e) => {
+    const b = e.target.closest('[data-ap],[data-rj]'); if (!b) return;
+    const r = waiting.find((x) => x.id === (b.dataset.ap || b.dataset.rj)); if (!r) return;
+    if (b.dataset.ap) {
+      b.disabled = true;
+      try { const st = await decideDiscount(r, true); toast(st === 'disetujui' ? 'Diskon disetujui' : 'Transaksi sudah dibayar/dibatalkan — permintaan kedaluwarsa', st === 'disetujui' ? 'ok' : 'err'); }
+      catch (err) { toast(err.message, 'err'); b.disabled = false; }
+    } else {
+      modal({
+        title: 'Tolak Diskon', submit: 'Tolak', danger: true,
+        body: `<p>${esc(r.itemNama)} · ${rp(r.nilai)}</p>${fieldsHTML([{ name: 'note', label: 'Alasan penolakan (dikirim ke kasir)', full: true }])}`,
+        onSubmit: async (d) => { await decideDiscount(r, false, d.note); toast('Diskon ditolak'); },
+      });
+    }
+  };
+  bindPeriod(() => { histKey = ''; draw(); });
+  S.unsub = db.watchQ('discountRequests', [['status', '==', 'menunggu']], (rows) => { waiting = rows; draw(); }, (e) => { $('#list').innerHTML = errHTML(e); });
+}
+
+/* =========================================================
+   PENJUALAN LANGSUNG (sparepart tanpa servis)
+   ========================================================= */
+async function pageSaleNew() {
+  setTitle('Jual Sparepart', `<a class="btn ghost" href="#servis">${icon('back')}<span>Kembali</span></a>`);
+  view.innerHTML = `<form class="card form-page" id="fSale" novalidate>
+      <h2>Penjualan Langsung</h2>
+      <p class="muted small">Untuk pembeli sparepart tanpa servis. Data pembeli boleh dikosongkan; isi No. WhatsApp bila ingin mengirim kwitansi.</p>
+      <div class="grid-form">
+        <label class="field"><span>Nama pembeli</span><input name="nama" placeholder="Pembeli Umum"></label>
+        <label class="field"><span>No. WhatsApp</span><input name="hp" type="tel" placeholder="08xxxxxxxxxx"></label>
+      </div>
+      <div class="form-actions"><a class="btn ghost" href="#servis">Batal</a><button class="btn primary" type="submit">${icon('cart')}Mulai transaksi</button></div>
+    </form>`;
+  $('#fSale').onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = e.target.querySelector('[type=submit]'); btn.disabled = true;
+    try {
+      const d = formData(e.target);
+      const o = {
+        jenis: 'jual', no: genNo('PJ'), status: 'draft', customerId: '', customerNama: d.nama || 'Pembeli Umum', hp: d.hp || '',
+        vehicleId: '', nopol: '', kendaraan: '', items: [], diskon: 0, total: 0, stokDipotong: false, mechanicId: '', mechanicNama: '',
+        dibuatOleh: S.staff?.nama || S.user.email, ...orderKeys({ status: 'draft', createdAt: nowISO() }),
+      };
+      const id = await db.add('orders', o);
+      audit('Buat penjualan langsung', `${o.no}`, o.customerNama);
+      location.hash = '#order/' + id;
+    } catch (err) { toast(err.message, 'err'); btn.disabled = false; }
+  };
 }
 
 /* ---------- Kwitansi digital ---------- */
@@ -1097,6 +1354,7 @@ async function ensureReceipt(o) {
 }
 
 function receiptWaText(o, url) {
+  if (isJual(o)) return `Halo ${o.customerNama}, terima kasih telah berbelanja di ${S.settings.nama}.\n\n*KWITANSI PEMBAYARAN*\nNo: ${'KW' + String(o.no).replace(/^WO/, '')}\nPembelian sparepart: ${(o.items || []).map((i) => i.nama + ' x' + i.qty).join(', ')}\nTotal: *${rp(o.total)}* — LUNAS (${o.metodeBayar || '-'})\n\nLihat & unduh kwitansi PDF:\n${url}`;
   return `Halo ${o.customerNama}, terima kasih telah servis di ${S.settings.nama}.\n\n`
     + `*KWITANSI PEMBAYARAN*\nNo: ${'KW' + String(o.no).replace(/^WO/, '')}\nKendaraan: ${o.nopol} (${o.kendaraan || '-'})\n`
     + `Total: *${rp(o.total)}* — LUNAS (${o.metodeBayar || '-'})\n\n`
@@ -1154,6 +1412,7 @@ function receiptModal(o, justPaid = false) {
 
 function waMessage(o) {
   const st = S.settings;
+  if (isJual(o)) return `Halo ${o.customerNama}, terima kasih telah berbelanja di ${st.nama}. Total: ${rp(o.total)}.`;
   if (o.status === 'lunas')
     return `Halo ${o.customerNama}, terima kasih telah servis di ${st.nama}.\n\nNo. nota: ${o.no}\nKendaraan: ${o.nopol} (${o.kendaraan})\nTotal: ${rp(o.total)} — LUNAS\n\nSemoga motornya nyaman dipakai. Sampai jumpa di servis berikutnya!`;
   const rincian = (o.items || []).map((i) => `- ${i.nama} x${i.qty}: ${rp(i.qty * i.harga)}`).join('\n');
@@ -1163,25 +1422,33 @@ function waMessage(o) {
 function printNota(o) {
   const st = S.settings;
   const items = o.items || [];
+  const jual = isJual(o);
   const sub = sum(items, (i) => i.qty * i.harga);
-  const total = Math.max(0, sub - (Number(o.diskon) || 0));
-  const judul = o.status === 'lunas' ? 'NOTA SERVIS' : o.status === 'selesai' ? 'TAGIHAN SERVIS' : 'ESTIMASI BIAYA SERVIS';
+  const dItem = sum(items, (i) => itemDisc(o, i));
+  const total = calcTotal(o);
+  const jenis = jual ? 'PENJUALAN' : 'SERVIS';
+  const judul = o.status === 'lunas' ? `NOTA ${jenis}` : o.status === 'selesai' ? `TAGIHAN ${jenis}` : `ESTIMASI BIAYA ${jenis}`;
+  const meta = jual
+    ? `<tr><td>No.</td><td>${esc(o.no)}</td><td>Tanggal</td><td>${fmtDT(o.paidAt || o.createdAt)}</td></tr>
+       <tr><td>Pembeli</td><td>${esc(o.customerNama)}</td><td>Jenis</td><td>Penjualan sparepart</td></tr>`
+    : `<tr><td>No.</td><td>${esc(o.no)}</td><td>Tanggal</td><td>${fmtDT(o.paidAt || o.createdAt)}</td></tr>
+      <tr><td>Pelanggan</td><td>${esc(o.customerNama)}</td><td>No. Polisi</td><td><b>${esc(o.nopol)}</b></td></tr>
+      <tr><td>Kendaraan</td><td>${esc(o.kendaraan || '-')}</td><td>Kilometer</td><td>${o.km ? num(o.km) + ' km' : '-'}</td></tr>
+      <tr><td>Mekanik</td><td>${esc(o.mechanicNama || '-')}</td><td>Keluhan</td><td>${esc(o.keluhan || '-')}</td></tr>`;
   $('#print-area').innerHTML = `<div class="nota">
     <div class="nota-head"><img src="logo.png" alt=""><div class="nota-shop"><b>${esc(st.nama)}</b><br>${esc(st.alamat)}${st.hp ? '<br>Telp/WA ' + esc(st.hp) : ''}</div></div>
     <div class="nota-title">${judul}</div>
-    <table class="nota-meta"><tr><td>No.</td><td>${esc(o.no)}</td><td>Tanggal</td><td>${fmtDT(o.paidAt || o.createdAt)}</td></tr>
-      <tr><td>Pelanggan</td><td>${esc(o.customerNama)}</td><td>No. Polisi</td><td><b>${esc(o.nopol)}</b></td></tr>
-      <tr><td>Kendaraan</td><td>${esc(o.kendaraan || '-')}</td><td>Kilometer</td><td>${o.km ? num(o.km) + ' km' : '-'}</td></tr>
-      <tr><td>Mekanik</td><td>${esc(o.mechanicNama || '-')}</td><td>Keluhan</td><td>${esc(o.keluhan || '-')}</td></tr></table>
+    <table class="nota-meta">${meta}</table>
     <table class="nota-items"><thead><tr><th>Uraian</th><th>Qty</th><th>Harga</th><th>Jumlah</th></tr></thead>
-      <tbody>${items.map((i) => `<tr><td>${esc(i.nama)}</td><td>${num(i.qty)}</td><td>${rp(i.harga)}</td><td>${rp(i.qty * i.harga)}</td></tr>`).join('') || '<tr><td colspan="4">-</td></tr>'}</tbody></table>
+      <tbody>${items.map((i) => { const d = itemDisc(o, i); return `<tr><td>${esc(i.nama)}${d ? `<br><small>Diskon − ${rp(d)}</small>` : ''}</td><td>${num(i.qty)}</td><td>${rp(i.harga)}</td><td>${d ? `<s>${rp(i.qty * i.harga)}</s><br>` : ''}${rp(lineNet(o, i))}</td></tr>`; }).join('') || '<tr><td colspan="4">-</td></tr>'}</tbody></table>
     <table class="nota-tot"><tr><td>Subtotal</td><td>${rp(sub)}</td></tr>
-      ${o.diskon ? `<tr><td>Diskon</td><td>− ${rp(o.diskon)}</td></tr>` : ''}
+      ${dItem ? `<tr><td>Diskon item</td><td>− ${rp(dItem)}</td></tr>` : ''}
+      ${o.diskon ? `<tr><td>Diskon nota</td><td>− ${rp(o.diskon)}</td></tr>` : ''}
       <tr class="grand"><td>TOTAL</td><td>${rp(total)}</td></tr>
       ${o.status === 'lunas' ? `<tr><td>Dibayar (${esc(o.metodeBayar)})</td><td>${rp(o.dibayar)}</td></tr><tr><td>Kembali</td><td>${rp(o.kembali)}</td></tr>` : ''}</table>
     ${o.catatan ? `<p class="nota-note"><b>Catatan:</b> ${esc(o.catatan)}</p>` : ''}
     ${st.catatanNota ? `<p class="nota-note">${esc(st.catatanNota)}</p>` : ''}
-    <div class="nota-sign"><div>Pelanggan<br><br><br>( ${esc(o.customerNama)} )</div><div>Hormat kami<br><br><br>( ${esc(o.kasir || S.staff?.nama || '')} )</div></div>
+    <div class="nota-sign"><div>${jual ? 'Pembeli' : 'Pelanggan'}<br><br><br>( ${esc(o.customerNama)} )</div><div>Hormat kami<br><br><br>( ${esc(showName(o.kasir || S.staff?.nama || ''))} )</div></div>
     <div class="nota-foot">Copyright © SRISP 2026</div>
   </div>`;
   const img = $('#print-area img');
@@ -1611,8 +1878,9 @@ function pageMechanics() {
    ========================================================= */
 function komisiSnapshot(o, m) {
   const it = o.items || [];
-  const jasa = sum(it.filter((i) => i.type === 'jasa'), (i) => i.qty * i.harga);
-  const part = sum(it.filter((i) => i.type === 'part'), (i) => i.qty * i.harga);
+  // dasar komisi = nilai setelah diskon per item
+  const jasa = sum(it.filter((i) => i.type === 'jasa'), (i) => lineNet(o, i));
+  const part = sum(it.filter((i) => i.type === 'part'), (i) => lineNet(o, i));
   const jasaPct = Number(m?.komisiJasa) || 0, partPct = Number(m?.komisiPart) || 0;
   return { mechanicId: m?.id || o.mechanicId || '', jasa, part, jasaPct, partPct, nilai: Math.round((jasa * jasaPct + part * partPct) / 100) };
 }
@@ -2181,7 +2449,11 @@ async function pageReport() {
     const jasaT = sum(items.filter((i) => i.type === 'jasa'), (i) => i.qty * i.harga);
     const partT = sum(items.filter((i) => i.type === 'part'), (i) => i.qty * i.harga);
     const hpp = sum(items.filter((i) => i.type === 'part'), (i) => i.qty * modalOf(i));
-    const disk = sum(paid, (o) => o.diskon);
+    const dJasa = sum(items.filter((i) => i.type === 'jasa'), (i) => itemDisc(i.o, i));
+    const dPart = sum(items.filter((i) => i.type === 'part'), (i) => itemDisc(i.o, i));
+    const dNota = sum(paid, (o) => o.diskon);
+    const disk = dJasa + dPart + dNota;
+    const nJual = paid.filter(isJual).length;
     const total = sum(paid, (o) => o.total);
     const komisiT = sum(paid, (o) => komisiOf(o, mechMap).nilai);
     const exps = expenses.filter((e) => e.tanggal >= from && e.tanggal <= to);
@@ -2194,9 +2466,9 @@ async function pageReport() {
 
     const group = (arr, keyFn, init) => { const m = new Map(); arr.forEach((x) => { const k = keyFn(x); if (!m.has(k)) m.set(k, init(k)); m.get(k).add(x); }); return [...m.values()]; };
     const perDay = group(paid, (o) => dayKey(o.paidAt), (k) => ({ k, n: 0, t: 0, add(o) { this.n++; this.t += o.total; } }));
-    const perMech = group(paid, (o) => o.mechanicNama || '(tanpa mekanik)', (k) => ({ k, n: 0, jasa: 0, t: 0, add(o) { this.n++; this.t += o.total; this.jasa += sum((o.items || []).filter((i) => i.type === 'jasa'), (i) => i.qty * i.harga); } })).sort((a, b) => b.jasa - a.jasa);
+    const perMech = group(paid.filter((o) => o.mechanicId), (o) => o.mechanicNama || '-', (k) => ({ k, n: 0, jasa: 0, t: 0, add(o) { this.n++; this.t += o.total; this.jasa += sum((o.items || []).filter((i) => i.type === 'jasa'), (i) => lineNet(o, i)); } })).sort((a, b) => b.jasa - a.jasa);
     const perPay = group(paid, (o) => o.metodeBayar || '-', (k) => ({ k, n: 0, t: 0, add(o) { this.n++; this.t += o.total; } })).sort((a, b) => b.t - a.t);
-    const top = (type) => group(items.filter((i) => i.type === type), (i) => i.nama, (k) => ({ k, q: 0, t: 0, add(i) { this.q += i.qty; this.t += i.qty * i.harga; } })).sort((a, b) => b.q - a.q).slice(0, 10);
+    const top = (type) => group(items.filter((i) => i.type === type), (i) => i.nama, (k) => ({ k, q: 0, t: 0, add(i) { this.q += i.qty; this.t += lineNet(i.o, i); } })).sort((a, b) => b.q - a.q).slice(0, 10);
     const maxDay = Math.max(1, ...perDay.map((d) => d.t));
 
     const mini = (title, cols, rows) => `<section class="card flush"><div class="card-head pad"><h2>${title}</h2></div>${rows.length ? table(cols, rows) : '<p class="muted small pad">Tidak ada data.</p>'}</section>`;
@@ -2205,7 +2477,7 @@ async function pageReport() {
         ${kpi('Total pendapatan', rp(total), 'cash', `${fmtDate(from)} – ${fmtDate(to)}`, true)}
         ${kpi('Transaksi lunas', num(paid.length), 'wrench')}
         ${kpi('Rata-rata / transaksi', rp(paid.length ? total / paid.length : 0), 'chart')}
-        ${kpi('Diskon', rp(disk), 'tag')}
+        ${kpi('Diskon', rp(disk), 'tag', nJual ? `${nJual} penjualan langsung` : '')}
       </div>` : `<div class="kpis six">
         ${kpi('Total pendapatan', rp(total), 'cash', `${fmtDate(from)} – ${fmtDate(to)}`, true)}
         ${kpi('Transaksi lunas', num(paid.length), 'wrench', `rata-rata ${rp(paid.length ? total / paid.length : 0)}`)}
@@ -2219,7 +2491,9 @@ async function pageReport() {
           <div class="pl">
             <div class="pl-row"><span>Pendapatan jasa</span><span>${rp(jasaT)}</span></div>
             <div class="pl-row"><span>Penjualan sparepart</span><span>${rp(partT)}</span></div>
-            <div class="pl-row minus"><span>Diskon</span><span>− ${rp(disk)}</span></div>
+            <div class="pl-row minus"><span>Diskon jasa</span><span>− ${rp(dJasa)}</span></div>
+            <div class="pl-row minus"><span>Diskon sparepart</span><span>− ${rp(dPart)}</span></div>
+            <div class="pl-row minus"><span>Diskon nota</span><span>− ${rp(dNota)}</span></div>
             <div class="pl-row sub"><span>Total pendapatan</span><span>${rp(total)}</span></div>
             <div class="pl-row minus"><span>Modal sparepart terjual (HPP)</span><span>− ${rp(hpp)}</span></div>
             <div class="pl-row sub"><span>Laba kotor</span><span>${rp(labaKotor)}</span></div>
@@ -2277,28 +2551,29 @@ async function pageReport() {
       const from = $('#dFrom').value, to = $('#dTo').value;
       const per = `Periode ${fmtDate(from)} – ${fmtDate(to)} · ${S.settings.nama} · diunduh ${fmtDT(nowISO())}`;
       const its = (o, ty) => sum((o.items || []).filter((i) => i.type === ty), (i) => i.qty * i.harga);
+      const dIt = (ty) => sum(items.filter((i) => i.type === ty), (i) => itemDisc(i.o, i));
       const items = paid.flatMap((o) => (o.items || []).map((i) => ({ ...i, o })));
       const jasaT = sum(items.filter((i) => i.type === 'jasa'), (i) => i.qty * i.harga);
       const partT = sum(items.filter((i) => i.type === 'part'), (i) => i.qty * i.harga);
       const hpp = sum(items.filter((i) => i.type === 'part'), (i) => i.qty * modalOf(i));
-      const total = sum(paid, (o) => o.total), disk = sum(paid, (o) => o.diskon);
+      const total = sum(paid, (o) => o.total), dNota = sum(paid, (o) => o.diskon);
       const komisiT = sum(paid, (o) => komisiOf(o, mechMap).nilai);
       const exps = expenses.filter((e) => e.tanggal >= from && e.tanggal <= to).sort((x, y) => x.tanggal.localeCompare(y.tanggal));
       const opex = exps.filter((e) => !NON_OPS.includes(e.kategori));
       const opexCat = [...opex.reduce((m, e) => m.set(e.kategori, (m.get(e.kategori) || 0) + (Number(e.jumlah) || 0)), new Map())];
       const labaBersih = total - hpp - komisiT - sum(opex, (e) => e.jumlah);
-      const byDay = [...paid.reduce((m, o) => { const k = dayKey(o.paidAt); const v = m.get(k) || { n: 0, j: 0, p: 0, d: 0, t: 0 }; v.n++; v.j += its(o, 'jasa'); v.p += its(o, 'part'); v.d += Number(o.diskon) || 0; v.t += o.total; return m.set(k, v); }, new Map())];
-      const byMech = mechanics.map((m) => { const os = paid.filter((o) => o.mechanicId === m.id); return [m.nama, os.length, sum(os, (o) => its(o, 'jasa')), sum(os, (o) => its(o, 'part')), sum(os, (o) => komisiOf(o, mechMap).nilai)]; }).filter((r) => r[1]);
-      const byPart = [...items.filter((i) => i.type === 'part').reduce((m, i) => { const v = m.get(i.nama) || { q: 0, t: 0, h: 0 }; v.q += i.qty; v.t += i.qty * i.harga; v.h += i.qty * modalOf(i); return m.set(i.nama, v); }, new Map())].sort((x, y) => y[1].q - x[1].q);
+      const byDay = [...paid.reduce((m, o) => { const k = dayKey(o.paidAt); const v = m.get(k) || { n: 0, j: 0, p: 0, d: 0, t: 0 }; v.n++; v.j += its(o, 'jasa'); v.p += its(o, 'part'); v.d += discTotal(o); v.t += o.total; return m.set(k, v); }, new Map())];
+      const byMech = mechanics.map((m) => { const os = paid.filter((o) => o.mechanicId === m.id); return [m.nama, os.length, sum(os, (o) => sum((o.items || []).filter((i) => i.type === 'jasa'), (i) => lineNet(o, i))), sum(os, (o) => sum((o.items || []).filter((i) => i.type === 'part'), (i) => lineNet(o, i))), sum(os, (o) => komisiOf(o, mechMap).nilai)]; }).filter((r) => r[1]);
+      const byPart = [...items.filter((i) => i.type === 'part').reduce((m, i) => { const v = m.get(i.nama) || { q: 0, t: 0, h: 0 }; v.q += i.qty; v.t += lineNet(i.o, i); v.h += i.qty * modalOf(i); return m.set(i.nama, v); }, new Map())].sort((x, y) => y[1].q - x[1].q);
       const sheets = [
         { name: 'Ringkasan', title: 'LAPORAN LABA RUGI', subtitle: per, columns: [{ label: 'Keterangan', width: 42 }, { label: 'Jumlah', width: 22, type: 'money' }],
-          rows: [['Pendapatan jasa', jasaT], ['Penjualan sparepart', partT], ['Diskon', -disk], ['TOTAL PENDAPATAN', total], ['Modal sparepart terjual (HPP)', -hpp], ['LABA KOTOR', total - hpp], ['Komisi mekanik', -komisiT],
+          rows: [['Pendapatan jasa', jasaT], ['Penjualan sparepart', partT], ['Diskon jasa', -dIt('jasa')], ['Diskon sparepart', -dIt('part')], ['Diskon nota', -dNota], ['TOTAL PENDAPATAN', total], ['Modal sparepart terjual (HPP)', -hpp], ['LABA KOTOR', total - hpp], ['Komisi mekanik', -komisiT],
             ...opexCat.map(([k, v]) => [k, -v])],
           totals: ['LABA BERSIH', labaBersih] },
         { name: 'Transaksi', title: 'DAFTAR TRANSAKSI LUNAS', subtitle: per,
           columns: [{ label: 'No. WO', width: 18 }, { label: 'Tanggal Bayar', width: 18 }, { label: 'No. Polisi', width: 13 }, { label: 'Kendaraan', width: 20 }, { label: 'Pelanggan', width: 22 }, { label: 'Mekanik', width: 18 },
             { label: 'Jasa', width: 14, type: 'money' }, { label: 'Sparepart', width: 14, type: 'money' }, { label: 'Diskon', width: 12, type: 'money' }, { label: 'Total', width: 15, type: 'money' }, { label: 'Metode', width: 11 }, { label: 'Kasir', width: 16 }],
-          rows: paid.map((o) => [o.no, fmtDT(o.paidAt), o.nopol, o.kendaraan, o.customerNama, o.mechanicNama || '-', its(o, 'jasa'), its(o, 'part'), Number(o.diskon) || 0, o.total, o.metodeBayar, showName(o.kasir)]),
+          rows: paid.map((o) => [o.no, fmtDT(o.paidAt), isJual(o) ? '-' : o.nopol, isJual(o) ? 'Penjualan langsung' : o.kendaraan, o.customerNama, o.mechanicNama || '-', its(o, 'jasa'), its(o, 'part'), discTotal(o), o.total, o.metodeBayar, showName(o.kasir)]),
           totals: ['TOTAL', '', '', '', '', '', 'SUM', 'SUM', 'SUM', 'SUM', '', ''] },
         { name: 'Harian', title: 'PENDAPATAN HARIAN', subtitle: per,
           columns: [{ label: 'Tanggal', width: 18 }, { label: 'Transaksi', width: 11, type: 'int' }, { label: 'Jasa', width: 15, type: 'money' }, { label: 'Sparepart', width: 15, type: 'money' }, { label: 'Diskon', width: 13, type: 'money' }, { label: 'Total', width: 16, type: 'money' }],

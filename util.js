@@ -37,7 +37,7 @@ export const fmtDate = (iso) =>
   iso ? new Date(iso.length === 10 ? iso + 'T00:00:00' : iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
 export const fmtDT = (iso) =>
   iso ? new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
-// Tanggal panjang untuk dokumen resmi (kwitansi): "Sabtu, 12 Desember 2026 pukul 10.05"
+// Tanggal panjang untuk dokumen resmi (kuitansi): "Sabtu, 12 Desember 2026 pukul 10.05"
 export const fmtLong = (iso) => {
   if (!iso) return '-';
   const d = new Date(iso);

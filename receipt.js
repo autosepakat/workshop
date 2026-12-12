@@ -1,4 +1,4 @@
-// Kwitansi digital (PDF + QR + barcode) — AutoSepakat Workshop · Copyright © SRISP 2026
+// Kuitansi digital (PDF + QR + barcode) — AutoSepakat Workshop · Copyright © SRISP 2026
 import { rp, num, fmtDT, fmtLong } from './util.js';
 
 /* ---------- pemuat library (lazy, hanya saat dibutuhkan) ---------- */
@@ -15,7 +15,7 @@ function loadScript(src) {
 export const loadLibs = () => Promise.all([loadScript('lib-jspdf.js'), loadScript('lib-qrcode.js'), loadScript('lib-barcode.js')]);
 
 export const showName = (n) => (/^super ?admin$/i.test(String(n || '').trim()) ? 'Management' : n);
-export const receiptUrl = (id) => new URL('kwitansi.html?k=' + encodeURIComponent(id), location.href).href;
+export const receiptUrl = (id) => new URL('kuitansi.html?k=' + encodeURIComponent(id), location.href).href;
 
 export function genToken(n = 22) {
   const c = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -41,7 +41,7 @@ export function terbilang(n) {
   return r.replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-/* ---------- snapshot data kwitansi (disimpan di koleksi receipts) ---------- */
+/* ---------- snapshot data kuitansi (disimpan di koleksi receipts) ---------- */
 export function buildReceipt(o, st, kasir) {
   const disc = (i) => (i.uid ? Math.min(Number(o.diskonItem?.[i.uid]) || 0, (Number(i.qty) || 0) * (Number(i.harga) || 0)) : 0);
   const items = (o.items || []).map((i) => ({ type: i.type, nama: i.nama, qty: Number(i.qty) || 0, harga: Number(i.harga) || 0, diskon: disc(i) }));
@@ -98,7 +98,7 @@ export async function watermark(doc, W, H) {
 // jsPDF font standar hanya mendukung karakter Latin-1
 const t = (s) => String(s ?? '').replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x20-\x7E\xA0-\xFF\n]/g, '');
 
-// Kwitansi PDF ukuran ½ A4 mendatar (210 × 148 mm = A5 landscape)
+// Kuitansi PDF ukuran ½ A4 mendatar (210 × 148 mm = A5 landscape)
 export async function receiptPDF(r, url) {
   await loadLibs();
   const { jsPDF } = window.jspdf;
@@ -127,7 +127,7 @@ export async function receiptPDF(r, url) {
     const ty = 23.5;
     doc.setFillColor(...RED); doc.rect(M, ty, 2, 8.5, 'F');
     doc.setTextColor(...INK); doc.setFont('helvetica', 'bolditalic'); doc.setFontSize(14);
-    doc.text('KWITANSI PEMBAYARAN' + (cont ? ' (lanjutan)' : ''), M + 5, ty + 6.4);
+    doc.text('KUITANSI PEMBAYARAN' + (cont ? ' (lanjutan)' : ''), M + 5, ty + 6.4);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
     doc.text('No. ' + t(r.receiptNo), R, ty + 3.6, { align: 'right' });
     doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
@@ -135,7 +135,7 @@ export async function receiptPDF(r, url) {
     doc.setDrawColor(...INK); doc.setLineWidth(0.6); doc.line(M, ty + 10, R, ty + 10);
     // kaki (di dalam bingkai)
     doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(...GREY);
-    doc.text('Kwitansi digital sah tanpa tanda tangan basah  |  ' + doc.splitTextToSize(t(url.replace(/^https?:\/\//, '')), 80)[0], M, H - 7);
+    doc.text('Kuitansi digital sah tanpa tanda tangan basah  |  ' + doc.splitTextToSize(t(url.replace(/^https?:\/\//, '')), 80)[0], M, H - 7);
     doc.text('Copyright \u00A9 SRISP 2026', R, H - 7, { align: 'right' });
     return ty + 15.5;
   };
@@ -254,8 +254,8 @@ export async function receiptPDF(r, url) {
   doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
   doc.text(doc.splitTextToSize(t(r.kasir || b.nama), bw)[0], bx + bw / 2, by + 12.6, { align: 'center' });
 
-  doc.setProperties({ title: 'Kwitansi ' + r.receiptNo, subject: 'Kwitansi pembayaran', author: b.nama || 'AutoSepakat Workshop', creator: 'AutoSepakat Workshop' });
+  doc.setProperties({ title: 'Kuitansi ' + r.receiptNo, subject: 'Kuitansi pembayaran', author: b.nama || 'AutoSepakat Workshop', creator: 'AutoSepakat Workshop' });
   return doc.output('blob');
 }
 
-export const receiptFileName = (r) => `Kwitansi-${r.receiptNo}-${String(r.nopol || '').replace(/\s+/g, '')}.pdf`;
+export const receiptFileName = (r) => `Kuitansi-${r.receiptNo}-${String(r.nopol || '').replace(/\s+/g, '')}.pdf`;

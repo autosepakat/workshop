@@ -9,7 +9,7 @@ rules_version = '2';
 //   - staf  (Kasir)               : operasional harian, TANPA modal sparepart,
 //                                   tanpa ubah/hapus data master, tanpa hapus data
 //   - mekanik                     : hanya membaca data miliknya sendiri
-//  Publik (tanpa login): buat booking, baca profil bengkel, buka 1 kwitansi via ID acak.
+//  Publik (tanpa login): buat booking, baca profil bengkel, buka 1 kuitansi via ID acak.
 // =============================================================
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -59,7 +59,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ---- Kwitansi digital (publik hanya get by ID) ----
+    // ---- Kuitansi digital (publik hanya get by ID) ----
     match /receipts/{id} {
       allow get: if true;
       allow list: if isStaff();

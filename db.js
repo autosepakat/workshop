@@ -106,6 +106,12 @@ async function createFirebase() {
     async logout() {
       await au.signOut(auth);
     },
+    // Konfirmasi ulang kata sandi akun yang sedang login (dipakai sebelum menghapus data)
+    async verifyPassword(pw) {
+      const u = auth.currentUser;
+      if (!u?.email) throw new Error('Sesi berakhir. Silakan login ulang.');
+      await au.reauthenticateWithCredential(u, au.EmailAuthProvider.credential(u.email, pw));
+    },
     async resetPassword(email) {
       await au.sendPasswordResetEmail(auth, email);
     },
@@ -206,6 +212,7 @@ function createLocal() {
       try { sessionStorage.setItem(AUTH_KEY, JSON.stringify(memUser)); } catch {}
       authCb?.(memUser);
     },
+    async verifyPassword(pw) { if (!String(pw || '').trim()) throw new Error('auth/wrong-password'); },
     async logout() { memUser = null; try { sessionStorage.removeItem(AUTH_KEY); } catch {} authCb?.(null); },
     async resetPassword() {},
     async resetDemo() { data = seedData(); persist(); },

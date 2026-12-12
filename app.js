@@ -148,6 +148,30 @@ function confirmBox(message, ok = 'Ya, lanjutkan', danger = false) {
   });
 }
 
+// Setiap penghapusan data wajib memasukkan kata sandi akun yang sedang login
+function confirmDelete(message, ok = 'Hapus') {
+  return new Promise((res) => {
+    let done = false;
+    modal({
+      title: 'Konfirmasi Hapus', submit: ok, danger: true,
+      body: `<p class="confirm-msg">${esc(message)}</p>
+        <label class="field full"><span>Kata sandi Anda</span><input type="password" name="pw" required autocomplete="current-password" placeholder="Masukkan kata sandi untuk melanjutkan"></label>
+        <p class="muted small">${icon('shield')} Demi keamanan, setiap penghapusan data wajib dikonfirmasi dengan kata sandi.</p>`,
+      onOpen(form) { setTimeout(() => form.pw.focus(), 60); },
+      onSubmit: async (_, form) => {
+        try { await db.verifyPassword(form.pw.value); }
+        catch (e) {
+          const m = String(e?.code || e?.message || '');
+          toast(/too-many/i.test(m) ? 'Terlalu banyak percobaan. Tunggu beberapa menit.' : /wrong-password|invalid-credential|invalid-login|mismatch/i.test(m) ? 'Kata sandi salah' : cleanMsg(e), 'err');
+          form.pw.value = ''; form.pw.focus(); return false;
+        }
+        done = true; res(true);
+      },
+      onClose: () => { if (!done) res(false); },
+    });
+  });
+}
+
 function field(f, v) {
   const val = v ?? f.default ?? '';
   const req = f.required ? 'required' : '';
@@ -1050,7 +1074,7 @@ async function pageOrder(id) {
     if (jual) {
       switch (o.status) {
         case 'draft': return a('pay', 'Terima Pembayaran', 'cash', 'primary') + a('print', 'Cetak Estimasi', 'printer') + a('cancel', 'Batalkan Penjualan', 'x', 'ghost danger');
-        case 'lunas': return a('receipt', 'Kwitansi PDF & WhatsApp', 'receipt', 'primary') + a('print', 'Cetak Nota', 'printer') + (isAdmin() ? a('unpay', 'Batalkan Pembayaran', 'undo', 'ghost danger') : a('koreksi', 'Ajukan Koreksi (salah input)', 'edit', 'ghost')) + (isSuper() ? a('delete', 'Hapus (Management)', 'trash', 'ghost danger') : '');
+        case 'lunas': return a('receipt', 'Kuitansi PDF & WhatsApp', 'receipt', 'primary') + a('print', 'Cetak Nota', 'printer') + (isAdmin() ? a('unpay', 'Batalkan Pembayaran', 'undo', 'ghost danger') : a('koreksi', 'Ajukan Koreksi (salah input)', 'edit', 'ghost')) + (isSuper() ? a('delete', 'Hapus (Management)', 'trash', 'ghost danger') : '');
         case 'batal': return a('reactivate', 'Aktifkan Lagi', 'undo', 'dark') + (isAdmin() ? a('delete', 'Hapus', 'trash', 'ghost danger') : '');
         default: return '';
       }
@@ -1059,7 +1083,7 @@ async function pageOrder(id) {
       case 'antri': return a('start', 'Mulai Kerjakan', 'play', 'dark') + a('cancel', 'Batalkan WO', 'x', 'ghost danger') + (isAdmin() ? a('delete', 'Hapus WO', 'trash', 'ghost danger') : '');
       case 'dikerjakan': return a('finish', 'Tandai Selesai', 'check', 'ok') + a('print', 'Cetak Estimasi', 'printer') + (isAdmin() ? a('cancel', 'Batalkan WO', 'x', 'ghost danger') : '');
       case 'selesai': return a('pay', 'Terima Pembayaran', 'cash', 'primary') + (o.hp ? a('wa', 'Kabari Pelanggan (WA)', 'chat', 'wa') : '') + a('print', 'Cetak Tagihan', 'printer') + a('reopen', 'Buka Kembali', 'undo', 'ghost');
-      case 'lunas': return a('receipt', 'Kwitansi PDF & WhatsApp', 'receipt', 'primary') + a('print', 'Cetak Nota', 'printer') + (isAdmin() ? a('unpay', 'Batalkan Pembayaran', 'undo', 'ghost danger') : a('koreksi', 'Ajukan Koreksi (salah input)', 'edit', 'ghost')) + (isSuper() ? a('delete', 'Hapus WO (Management)', 'trash', 'ghost danger') : '');
+      case 'lunas': return a('receipt', 'Kuitansi PDF & WhatsApp', 'receipt', 'primary') + a('print', 'Cetak Nota', 'printer') + (isAdmin() ? a('unpay', 'Batalkan Pembayaran', 'undo', 'ghost danger') : a('koreksi', 'Ajukan Koreksi (salah input)', 'edit', 'ghost')) + (isSuper() ? a('delete', 'Hapus WO (Management)', 'trash', 'ghost danger') : '');
       case 'batal': return a('reactivate', 'Aktifkan Lagi', 'undo', 'dark') + (isAdmin() ? a('delete', 'Hapus WO', 'trash', 'ghost danger') : '');
       default: return '';
     }
@@ -1234,7 +1258,7 @@ async function pageOrder(id) {
       else if (a === 'receipt') { receiptModal(o); }
       else if (a === 'wa') { window.open(waLink(o.hp, waMessage(o)), '_blank', 'noopener'); }
       else if (a === 'delete') {
-        if (!(await confirmBox(`Hapus permanen ${o.no}? Tindakan ini tidak bisa dibatalkan.`, 'Hapus', true))) return draw();
+        if (!(await confirmDelete(`Hapus permanen ${o.no}? Tindakan ini tidak bisa dibatalkan.`))) return draw();
         await restore(); if (o.receiptId) await db.remove('receipts', o.receiptId).catch(() => {}); await db.remove('orders', id);
         audit(jual ? 'Hapus penjualan' : 'Hapus work order', orderLabel(o), `Status ${o.status} · total ${rp(o.total)} · ${o.customerNama} · item: ${(o.items || []).map((i) => i.nama + ' x' + i.qty).join(', ')}`);
         toast('Dihapus'); refreshBadges(); location.hash = '#servis'; return;
@@ -1306,7 +1330,7 @@ async function pageOrder(id) {
         title: 'Ubah Pembeli',
         body: fieldsHTML([
           { name: 'customerNama', label: 'Nama pembeli', full: true, placeholder: 'Pembeli Umum' },
-          { name: 'hp', label: 'No. WhatsApp (untuk kirim kwitansi)', type: 'tel', full: true },
+          { name: 'hp', label: 'No. WhatsApp (untuk kirim kuitansi)', type: 'tel', full: true },
           { name: 'catatan', label: 'Catatan', type: 'textarea', full: true },
         ], o),
         onSubmit: async (d) => {
@@ -1729,7 +1753,7 @@ async function pageKas() {
     if (b.dataset.kr && (await confirmBox(`Buka ulang kas ${fmtDate(kasDay(r))}? Kasir bisa menghitung & menutup ulang.`, 'Buka ulang'))) {
       if (await reopenKas(r)) { audit('Buka ulang kas', fmtDate(kasDay(r))); toast('Kas dibuka ulang'); }
     }
-    if (b.dataset.kx && (await confirmBox(`Hapus catatan kas ${fmtDate(kasDay(r))}? Transaksi tidak ikut terhapus.`, 'Hapus', true))) {
+    if (b.dataset.kx && (await confirmDelete(`Hapus catatan kas ${fmtDate(kasDay(r))}? Transaksi tidak ikut terhapus.`))) {
       await db.remove('cashSessions', r.id); audit('Hapus catatan kas', fmtDate(kasDay(r)), `Fisik ${rp(r.fisik)} · setor ${rp(r.setor)}`); toast('Dihapus'); draw();
     }
     if (b.dataset.kk) correctionModal({ target: 'kas', targetId: r.id, label: 'Kas ' + fmtDate(kasDay(r)), jenisOpts: [['bukaUlang', 'Salah hitung — buka ulang kas agar bisa dihitung & ditutup lagi']], before: { fisik: r.fisik, setor: r.setor }, done: draw });
@@ -1935,7 +1959,7 @@ async function pageApprovals() {
     const r = W[t].find((x) => x.id === id); if (!r) return;
     if (t === 'k') return verifyKas(r);
     if (b.dataset.ap) {
-      if (t === 'c' && !(await confirmBox(`Setujui koreksi "${r.jenisLabel}" untuk ${r.label}? Perubahan langsung diterapkan.`, 'Setujui & terapkan'))) return;
+      if (t === 'c' && !(await (r.jenis === 'hapus' ? confirmDelete(`Setujui penghapusan ${r.label}? Data langsung dihapus.`, 'Setujui & hapus') : confirmBox(`Setujui koreksi "${r.jenisLabel}" untuk ${r.label}? Perubahan langsung diterapkan.`, 'Setujui & terapkan')))) return;
       b.disabled = true;
       try {
         const stt = t === 'd' ? await decideDiscount(r, true) : await applyCorrection(r, true);
@@ -1963,7 +1987,7 @@ async function pageSaleNew() {
   setTitle('Jual Sparepart', `<a class="btn ghost" href="#servis">${icon('back')}<span>Kembali</span></a>`);
   view.innerHTML = `<form class="card form-page" id="fSale" novalidate>
       <h2>Penjualan Langsung</h2>
-      <p class="muted small">Untuk pembeli sparepart tanpa servis. Data pembeli boleh dikosongkan; isi No. WhatsApp bila ingin mengirim kwitansi.</p>
+      <p class="muted small">Untuk pembeli sparepart tanpa servis. Data pembeli boleh dikosongkan; isi No. WhatsApp bila ingin mengirim kuitansi.</p>
       <div class="grid-form">
         <label class="field"><span>Nama pembeli</span><input name="nama" placeholder="Pembeli Umum"></label>
         <label class="field"><span>No. WhatsApp</span><input name="hp" type="tel" placeholder="08xxxxxxxxxx"></label>
@@ -1987,7 +2011,7 @@ async function pageSaleNew() {
   };
 }
 
-/* ---------- Kwitansi digital ---------- */
+/* ---------- Kuitansi digital ---------- */
 async function ensureReceipt(o) {
   const data = buildReceipt(o, S.settings, S.staff?.nama);
   if (o.receiptId) { await db.set('receipts', o.receiptId, data); return o.receiptId; }
@@ -1999,11 +2023,11 @@ async function ensureReceipt(o) {
 }
 
 function receiptWaText(o, url) {
-  if (isJual(o)) return `Halo ${o.customerNama}, terima kasih telah berbelanja di ${S.settings.nama}.\n\n*KWITANSI PEMBAYARAN*\nNo: ${'KW' + String(o.no).replace(/^WO/, '')}\nPembelian sparepart: ${(o.items || []).map((i) => i.nama + ' x' + i.qty).join(', ')}\nTotal: *${rp(o.total)}* — LUNAS (${o.metodeBayar || '-'})\n\nLihat & unduh kwitansi PDF:\n${url}`;
+  if (isJual(o)) return `Halo ${o.customerNama}, terima kasih telah berbelanja di ${S.settings.nama}.\n\n*KUITANSI PEMBAYARAN*\nNo: ${'KW' + String(o.no).replace(/^WO/, '')}\nPembelian sparepart: ${(o.items || []).map((i) => i.nama + ' x' + i.qty).join(', ')}\nTotal: *${rp(o.total)}* — LUNAS (${o.metodeBayar || '-'})\n\nLihat & unduh kuitansi PDF:\n${url}`;
   return `Halo ${o.customerNama}, terima kasih telah servis di ${S.settings.nama}.\n\n`
-    + `*KWITANSI PEMBAYARAN*\nNo: ${'KW' + String(o.no).replace(/^WO/, '')}\nKendaraan: ${o.nopol} (${o.kendaraan || '-'})\n`
+    + `*KUITANSI PEMBAYARAN*\nNo: ${'KW' + String(o.no).replace(/^WO/, '')}\nKendaraan: ${o.nopol} (${o.kendaraan || '-'})\n`
     + `Total: *${rp(o.total)}* — LUNAS (${o.metodeBayar || '-'})\n\n`
-    + `Lihat & unduh kwitansi PDF:\n${url}\n\nSemoga motornya nyaman dipakai. Sampai jumpa di servis berikutnya!`;
+    + `Lihat & unduh kuitansi PDF:\n${url}\n\nSemoga motornya nyaman dipakai. Sampai jumpa di servis berikutnya!`;
 }
 
 function receiptModal(o, justPaid = false) {
@@ -2019,19 +2043,19 @@ function receiptModal(o, justPaid = false) {
   })();
   const canShareFile = !!navigator.canShare && navigator.canShare({ files: [new File([''], 'x.pdf', { type: 'application/pdf' })] });
   modal({
-    title: justPaid ? 'Pembayaran Lunas' : 'Kwitansi Digital', hideSubmit: true,
+    title: justPaid ? 'Pembayaran Lunas' : 'Kuitansi Digital', hideSubmit: true,
     body: `${justPaid ? `<div class="pay-total"><span>LUNAS · ${esc(o.metodeBayar || '')}</span><strong>${rp(o.total)}</strong></div>` : ''}
-      <div class="kw-prep" id="kwPrep"><div class="spinner"></div><span>Menyiapkan kwitansi PDF…</span></div>
+      <div class="kw-prep" id="kwPrep"><div class="spinner"></div><span>Menyiapkan kuitansi PDF…</span></div>
       <div class="kw-opts">
-        <button type="button" class="kw-opt wa" data-k="wa" ${o.hp ? '' : 'disabled'}>${icon('chat')}<b>Kirim ke WhatsApp ${esc(o.customerNama)}</b><small>${o.hp ? `Langsung ke ${esc(o.hp)} — berisi link kwitansi PDF` : 'Nomor HP pelanggan belum diisi'}</small></button>
+        <button type="button" class="kw-opt wa" data-k="wa" ${o.hp ? '' : 'disabled'}>${icon('chat')}<b>Kirim ke WhatsApp ${esc(o.customerNama)}</b><small>${o.hp ? `Langsung ke ${esc(o.hp)} — berisi link kuitansi PDF` : 'Nomor HP pelanggan belum diisi'}</small></button>
         ${canShareFile ? `<button type="button" class="kw-opt" data-k="share">${icon('share')}<b>Bagikan file PDF</b><small>Pilih WhatsApp lalu kontak pelanggan</small></button>` : ''}
-        <button type="button" class="kw-opt" data-k="dl">${icon('download')}<b>Unduh PDF</b><small>Simpan kwitansi ke perangkat</small></button>
-        <button type="button" class="kw-opt" data-k="view">${icon('receipt')}<b>Lihat kwitansi online</b><small>Halaman verifikasi + QR code</small></button>
-        <button type="button" class="kw-opt" data-k="printkw">${icon('printer')}<b>Cetak kwitansi</b><small>½ A4 — 1 lembar atau 2 rangkap</small></button>
+        <button type="button" class="kw-opt" data-k="dl">${icon('download')}<b>Unduh PDF</b><small>Simpan kuitansi ke perangkat</small></button>
+        <button type="button" class="kw-opt" data-k="view">${icon('receipt')}<b>Lihat kuitansi online</b><small>Halaman verifikasi + QR code</small></button>
+        <button type="button" class="kw-opt" data-k="printkw">${icon('printer')}<b>Cetak kuitansi</b><small>½ A4 — 1 lembar atau 2 rangkap</small></button>
         <button type="button" class="kw-opt" data-k="print">${icon('printer')}<b>Cetak nota rincian</b><small>½ A4 — 1 lembar atau 2 rangkap</small></button>
       </div>`,
     onOpen(form) {
-      prep.then(() => { $('#kwPrep', form).innerHTML = `${icon('check')}<span>Kwitansi siap · ${esc(receiptFileName(rec))}</span>`; $('#kwPrep', form).classList.add('ok'); })
+      prep.then(() => { $('#kwPrep', form).innerHTML = `${icon('check')}<span>Kuitansi siap · ${esc(receiptFileName(rec))}</span>`; $('#kwPrep', form).classList.add('ok'); })
         .catch((e) => { $('#kwPrep', form).innerHTML = `<span>Gagal membuat PDF: ${esc(e.message)}</span>`; $('#kwPrep', form).classList.add('err'); });
       $$('[data-k]', form).forEach((b) => (b.onclick = async () => {
         const k = b.dataset.k;
@@ -2043,14 +2067,14 @@ function receiptModal(o, justPaid = false) {
         } else if (k === 'share') {
           await prep;
           const file = new File([blob], receiptFileName(rec), { type: 'application/pdf' });
-          navigator.share({ files: [file], title: 'Kwitansi ' + rec.receiptNo, text: receiptWaText(o, url) }).catch(() => {});
+          navigator.share({ files: [file], title: 'Kuitansi ' + rec.receiptNo, text: receiptWaText(o, url) }).catch(() => {});
         } else if (k === 'dl') {
           await prep;
           download(receiptFileName(rec), blob, 'application/pdf', false);
         } else if (k === 'view') {
           await prep.catch(() => {});
           window.open(url, '_blank', 'noopener');
-        } else if (k === 'printkw') { await prep; printKwitansi(rec, url); }
+        } else if (k === 'printkw') { await prep; printKuitansi(rec, url); }
         else if (k === 'print') printNota(o);
       }));
     },
@@ -2067,7 +2091,7 @@ function waMessage(o) {
 }
 
 /* =========================================================
-   CETAK ½ A4 (210 × 148 mm, mendatar) — nota & kwitansi
+   CETAK ½ A4 (210 × 148 mm, mendatar) — nota & kuitansi
    Kertas A4 tegak dibagi 2: 1 lembar (bagian atas) atau 2 rangkap
    (atas = pelanggan, bawah = arsip bengkel) lalu digunting di garis putus-putus.
    ========================================================= */
@@ -2139,7 +2163,7 @@ function printNota(o) {
   choosePrint(o.status === 'lunas' ? 'Cetak Nota (½ A4)' : 'Cetak Estimasi (½ A4)', build, items.length);
 }
 
-async function printKwitansi(r, url) {
+async function printKuitansi(r, url) {
   await loadLibs();
   const st = S.settings, jual = r.jenis === 'jual';
   const qr = window.qrcode(0, 'M'); qr.addData(url); qr.make();
@@ -2148,7 +2172,7 @@ async function printKwitansi(r, url) {
   const meta = jual ? [['Jenis', 'Penjualan sparepart'], ['Metode', esc(r.metodeBayar || '-')]]
     : [['No. Polisi', `<b>${esc(r.nopol)}</b>`], ['Kendaraan', esc(r.kendaraan || '-')], ['No. Mesin', esc(r.noMesin || '-')], ['Kilometer', r.km ? num(r.km) + ' km' : '-'], ['Mekanik', esc(r.mechanicNama || '-')], ['Kasir', esc(showName(r.kasir) || '-')]];
   const build = (label) => `<div class="nota nota-h kw-h">
-    ${halfHead(st, 'KWITANSI PEMBAYARAN', r.receiptNo, fmtDT(r.tanggal), label)}
+    ${halfHead(st, 'KUITANSI PEMBAYARAN', r.receiptNo, fmtDT(r.tanggal), label)}
     <div class="nh-body">
       <div class="nh-left">
         <table class="nh-kw"><tr><td>Telah terima dari</td><td><b>${esc(r.customerNama)}</b></td></tr>
@@ -2170,9 +2194,9 @@ async function printKwitansi(r, url) {
           <div class="kw-sig"><span>Hormat kami,</span><b>${esc(showName(r.kasir) || st.nama)}</b><div class="kw-bar">${bar.outerHTML}</div><code>${esc(r.receiptNo)}</code></div></div>
       </div>
     </div>
-    <div class="nota-foot">Kwitansi sah · pindai QR untuk verifikasi · Copyright © SRISP 2026</div>
+    <div class="nota-foot">Kuitansi sah · pindai QR untuk verifikasi · Copyright © SRISP 2026</div>
   </div>`;
-  choosePrint('Cetak Kwitansi (½ A4)', build, (r.items || []).length);
+  choosePrint('Cetak Kuitansi (½ A4)', build, (r.items || []).length);
 }
 
 /* =========================================================
@@ -2232,7 +2256,7 @@ async function pageBookings() {
         audit('Tolak booking', `${b.nama} · ${b.nopol}`, `${b.tanggal} ${b.jam}`);
       }
       if (btn.dataset.a === 'del') {
-        if (!(await confirmBox('Hapus booking ini?', 'Hapus', true))) return;
+        if (!(await confirmDelete('Hapus booking ini?'))) return;
         await db.remove('bookings', b.id); list = list.filter((x) => x !== b); if (hist) hist = hist.filter((x) => x !== b);
         audit('Hapus booking', `${b.nama} · ${b.nopol}`, `${b.tanggal} ${b.jam}`);
       }
@@ -2358,7 +2382,7 @@ async function pageCustomer(id) {
   });
   $('#delC') && ($('#delC').onclick = async () => {
     if (oo.length && !isSuper()) return toast('Pelanggan memiliki riwayat servis. Hanya Management yang dapat menghapusnya.', 'err');
-    if (!(await confirmBox(`Hapus pelanggan ${c.nama} beserta kendaraannya?${oo.length ? ' Riwayat servis tetap tersimpan.' : ''}`, 'Hapus', true))) return;
+    if (!(await confirmDelete(`Hapus pelanggan ${c.nama} beserta kendaraannya?${oo.length ? ' Riwayat servis tetap tersimpan.' : ''}`))) return;
     for (const v of vv) await db.remove('vehicles', v.id);
     await db.remove('customers', id);
     audit('Hapus pelanggan', c.nama, `${c.hp || ''} · ${vv.map((v) => v.nopol).join(', ')} · ${oo.length} riwayat servis`);
@@ -2383,7 +2407,7 @@ async function pageCustomer(id) {
   $$('[data-ev]').forEach((b) => (b.onclick = () => vForm(vv.find((v) => v.id === b.dataset.ev))));
   $$('[data-dv]').forEach((b) => (b.onclick = async () => {
     const v = vv.find((x) => x.id === b.dataset.dv);
-    if (!(await confirmBox(`Hapus kendaraan ${v.nopol}?`, 'Hapus', true))) return;
+    if (!(await confirmDelete(`Hapus kendaraan ${v.nopol}?`))) return;
     await db.remove('vehicles', v.id); audit('Hapus kendaraan', v.nopol, c.nama); pageCustomer(id);
   }));
 }
@@ -2398,18 +2422,34 @@ async function crudPage(cfg) {
   const columns = cfg.columns.filter((c) => !c.adminOnly || isAdmin());
   setTitle(title, canEdit ? `<button class="btn primary" id="btnAdd">${icon('plus')}<span>${newLabel}</span></button>` : '<span class="ro-badge">Hanya lihat</span>');
   const rows = cfg.load ? await cfg.load() : await db.list(col);
-  view.innerHTML = `${cfg.header || ''}<div class="toolbar"><div class="search">${icon('search')}<input id="q" type="search" placeholder="Cari…"></div>${tools}</div><div class="card flush" id="list"></div>`;
+  view.innerHTML = `${cfg.header || ''}<div class="toolbar"><div class="search">${icon('search')}<input id="q" type="search" placeholder="Cari…"></div>${tools}</div><div class="card flush" id="list"></div><div class="pager" id="pager"></div>`;
 
+  const per = cfg.pageSize || 0;
+  let page = 1;
   const draw = () => {
     const q = $('#q').value.trim().toLowerCase();
-    const f = rows.filter((r) => !q || searchKeys.some((k) => String(r[k] ?? '').toLowerCase().includes(q)))
+    const all = rows.filter((r) => !q || searchKeys.some((k) => String(r[k] ?? '').toLowerCase().includes(q)))
       .filter(filter || (() => true))
       .sort((a, b) => String(a[sortKey] ?? '').localeCompare(String(b[sortKey] ?? '')));
-    const cols = !canEdit ? columns : [...columns, {
+    const pages = per ? Math.max(1, Math.ceil(all.length / per)) : 1;
+    page = Math.min(Math.max(1, page), pages);
+    const start = per ? (page - 1) * per : 0;
+    const f = per ? all.slice(start, start + per) : all;
+    const numCol = cfg.numbered ? [{ label: 'No.', cls: 'r num-col', render: (r) => `<span class="muted">${start + f.indexOf(r) + 1}</span>` }] : [];
+    const cols = !canEdit ? [...numCol, ...columns] : [...numCol, ...columns, {
       label: '', cls: 'r nowrap', render: (r) => actions.map((a) => `<button class="btn sm" data-act="${a.key}" data-id="${r.id}">${icon(a.icon)}${a.label}</button>`).join(' ')
         + ` <button class="icon-btn" data-edit="${r.id}" title="Ubah">${icon('edit')}</button><button class="icon-btn" data-del="${r.id}" title="Hapus">${icon('trash')}</button>`,
     }];
-    $('#list').innerHTML = f.length ? table(cols, f) : empty('Belum ada data.');
+    $('#list').innerHTML = f.length ? table(cols, f) : empty(q ? 'Tidak ditemukan.' : 'Belum ada data.');
+    const pg = $('#pager');
+    if (pg) {
+      if (!per || pages <= 1) { pg.innerHTML = all.length ? `<span class="muted small">${num(all.length)} data</span>` : ''; return; }
+      const nums = []; for (let i = 1; i <= pages; i++) if (i === 1 || i === pages || Math.abs(i - page) <= 1) nums.push(i); else if (nums[nums.length - 1] !== '…') nums.push('…');
+      pg.innerHTML = `<span class="muted small">No. ${start + 1}–${start + f.length} dari ${num(all.length)}</span>
+        <div class="pager-btns"><button class="btn sm" data-pg="${page - 1}" ${page === 1 ? 'disabled' : ''}>‹ Sebelumnya</button>
+        ${nums.map((n) => (n === '…' ? '<span class="pg-gap">…</span>' : `<button class="btn sm ${n === page ? 'primary' : 'ghost'}" data-pg="${n}">${n}</button>`)).join('')}
+        <button class="btn sm" data-pg="${page + 1}" ${page === pages ? 'disabled' : ''}>Berikutnya ›</button></div>`;
+    }
   };
   const openForm = (row) => modal({
     title: (row ? 'Ubah ' : 'Tambah ') + newLabel, body: fieldsHTML(fields, row || {}),
@@ -2424,8 +2464,9 @@ async function crudPage(cfg) {
     },
   });
   $('#btnAdd') && ($('#btnAdd').onclick = () => openForm());
-  $('#q').oninput = draw;
-  $$('.toolbar [data-redraw]').forEach((el) => (el.onchange = draw));
+  $('#q').oninput = () => { page = 1; draw(); };
+  $$('.toolbar [data-redraw]').forEach((el) => (el.onchange = () => { page = 1; draw(); }));
+  $('#pager').onclick = (e) => { const b = e.target.closest('[data-pg]'); if (!b || b.disabled) return; page = +b.dataset.pg; draw(); $('#list').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   $('#list').onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -2433,7 +2474,7 @@ async function crudPage(cfg) {
     if (!row) return;
     if (b.dataset.edit) openForm(row);
     else if (b.dataset.del) {
-      if (!(await confirmBox(`Hapus "${row.nama}"?`, 'Hapus', true))) return;
+      if (!(await confirmDelete(`Hapus "${row.nama}"?`))) return;
       await db.remove(col, row.id); if (cfg.afterRemove) await cfg.afterRemove(row); rows.splice(rows.indexOf(row), 1); audit('Hapus ' + newLabel.toLowerCase(), row.nama || ''); draw(); toast('Dihapus');
     } else actions.find((a) => a.key === b.dataset.act)?.run(row, draw);
   };
@@ -2450,7 +2491,7 @@ async function loadCosts() {
 }
 function pageParts() {
   return crudPage({
-    col: 'parts', title: 'Sparepart', newLabel: 'Sparepart',
+    col: 'parts', title: 'Sparepart', newLabel: 'Sparepart', numbered: true, pageSize: 30,
     load: async () => {
       const [rows, costs] = await Promise.all([db.list('parts'), loadCosts()]);
       if (isAdmin()) {
@@ -2758,7 +2799,7 @@ async function pageExpenses() {
     const row = rows.find((r) => r.id === (b.dataset.edit || b.dataset.del || b.dataset.kor)); if (!row) return;
     if (b.dataset.kor) return expenseCorrection(row, async () => { await loadPend(); draw(); });
     if (b.dataset.edit) openForm(row);
-    else if (await confirmBox(`Hapus pengeluaran ${rp(row.jumlah)} (${row.kategori})?`, 'Hapus', true)) {
+    else if (await confirmDelete(`Hapus pengeluaran ${rp(row.jumlah)} (${row.kategori})?`)) {
       await db.remove('expenses', row.id); rows.splice(rows.indexOf(row), 1); audit('Hapus pengeluaran', `${row.kategori} · ${rp(row.jumlah)}`, `${row.tanggal} · ${row.keterangan || ''}`); draw(); toast('Dihapus');
     }
   };
@@ -3146,7 +3187,7 @@ async function pageGuide(sec) {
       <div><h2>Panduan ${isMekanik() ? 'Mekanik' : roleLabel(S.staff?.role)}</h2>
       <p class="muted small">Ketuk judul untuk membuka. Tombol <b>?</b> di pojok kanan atas setiap halaman langsung membuka panduan halaman tersebut.</p></div>
     </div>
-    <div class="toolbar"><div class="search">${icon('search')}<input id="gq" type="search" placeholder="Cari di panduan, mis. stok, kwitansi, komisi…"></div>
+    <div class="toolbar"><div class="search">${icon('search')}<input id="gq" type="search" placeholder="Cari di panduan, mis. stok, kuitansi, komisi…"></div>
       <button class="btn sm" id="gAll">Buka semua</button></div>
     <div id="gList" class="g-list">${list.map((g, i) => guideHTML(g, g.id === sec || (!sec && i === 0))).join('')}</div>
     <p class="muted small center">AutoSepakat Workshop v${VERSION} · Copyright © SRISP 2026</p>`;
@@ -3790,7 +3831,7 @@ async function pageSettings() {
     onSubmit: async (d) => { await db.set('staff', d.uid, { nama: d.nama, email: d.email, role: d.role }); audit('Tambah staf via UID', d.nama, roleLabel(d.role)); toast('Staf ditambahkan'); pageSettings(); },
   }));
   $$('[data-rmstaff]').forEach((b) => (b.onclick = async () => {
-    if (!(await confirmBox('Cabut akses staf ini?', 'Cabut akses', true))) return;
+    if (!(await confirmDelete('Cabut akses staf ini? Akunnya tidak bisa lagi masuk ke aplikasi.', 'Cabut akses'))) return;
     const st = staff.find((x) => x.id === b.dataset.rmstaff);
     await db.remove('staff', b.dataset.rmstaff);
     audit('Cabut akses staf', showName(st?.nama) || b.dataset.rmstaff, `${st?.email || ''} · ${roleLabel(st?.role)}`);

@@ -12,7 +12,7 @@ export const GUIDE = [
       <li><b>Mulai Kerjakan</b> — status jadi <i>Dikerjakan</i>. Tambahkan <b>jasa</b> & <b>sparepart</b> yang dipakai.</li>
       <li><b>Tandai Selesai</b> — stok sparepart terpotong otomatis. Kirim kabar via tombol <i>Kabari Pelanggan (WA)</i>.</li>
       <li><b>Terima Pembayaran</b> — pilih metode, isi uang diterima, simpan. Status jadi <i>Lunas</i>.</li>
-      <li><b>Kwitansi</b> — langsung muncul pilihan: kirim ke WhatsApp pelanggan, bagikan PDF, unduh, atau cetak.</li>
+      <li><b>Kuitansi</b> — langsung muncul pilihan: kirim ke WhatsApp pelanggan, bagikan PDF, unduh, atau cetak.</li>
       <li><b>Tutup kas</b> — akhir hari (ada pengingat di jam tutup kas): hitung uang per pecahan → <i>Tutup Kas</i> → serahkan setoran ke Management.</li>
       <li><b>Management memverifikasi</b> setoran di menu <i>Persetujuan</i>.</li>
     </ol>
@@ -46,7 +46,7 @@ export const GUIDE = [
       <li>Tekan <b>Servis Baru</b>.</li>
       <li>Ketik <b>no. polisi</b> lalu pindah kolom. Jika terdaftar, muncul keterangan hijau berisi pemilik & riwayat servis terakhir.</li>
       <li>Isi <b>No. Mesin</b> (wajib) — lihat di STNK. Motor lama yang belum punya no. mesin wajib dilengkapi saat servis berikutnya.</li>
-      <li>Isi nama & no. WhatsApp (untuk kirim kwitansi), keluhan, mekanik, dan estimasi selesai (opsional).</li>
+      <li>Isi nama & no. WhatsApp (untuk kirim kuitansi), keluhan, mekanik, dan estimasi selesai (opsional).</li>
       <li>Tekan <b>Buat Work Order</b>. Motor baru & pelanggan baru otomatis didaftarkan.</li>
     </ol>
     <h4>No. mesin & pencegahan data dobel</h4>
@@ -54,7 +54,7 @@ export const GUIDE = [
       <li>Satu no. mesin hanya boleh dimiliki satu kendaraan. Huruf besar/kecil, spasi & tanda strip diabaikan saat dicek.</li>
       <li>Jika no. mesin sudah terdaftar dengan no. polisi lain, muncul peringatan merah dengan 2 pilihan:
         <b>Ini motor yang sama (pelat berganti)</b> → data motor & riwayat servis tetap satu, no. polisi diperbarui (pelat lama tetap tercatat); atau <b>Saya salah ketik</b>.</li>
-      <li>No. mesin tampil di work order, nota, dan kwitansi.</li>
+      <li>No. mesin tampil di work order, nota, dan kuitansi.</li>
     </ul>
     <h4>Menambah pekerjaan</h4>
     <ul>
@@ -67,7 +67,7 @@ export const GUIDE = [
       <tr><td>Antri</td><td>Menunggu dikerjakan</td><td>Mulai Kerjakan, Batalkan WO</td></tr>
       <tr><td>Dikerjakan</td><td>Sedang dikerjakan mekanik</td><td>Tandai Selesai, Cetak Estimasi</td></tr>
       <tr><td>Selesai</td><td>Motor siap diambil, stok sudah terpotong</td><td>Terima Pembayaran, Kabari Pelanggan (WA), Cetak Tagihan, Buka Kembali</td></tr>
-      <tr><td>Lunas</td><td>Sudah dibayar</td><td>Kwitansi PDF & WhatsApp, Cetak Nota</td></tr>
+      <tr><td>Lunas</td><td>Sudah dibayar</td><td>Kuitansi PDF & WhatsApp, Cetak Nota</td></tr>
       <tr><td>Batal</td><td>Dibatalkan</td><td>Aktifkan Lagi</td></tr></table>
     <p class="tip"><b>Buka Kembali</b> (dari status Selesai) mengembalikan stok sparepart dan membuka kembali item agar bisa diubah.</p>
     <h4>Mencari data servis</h4>
@@ -78,19 +78,19 @@ export const GUIDE = [
     </ul>`,
   },
   {
-    id: 'bayar', title: 'Pembayaran & Kwitansi', icon: 'cash', roles: ['office'],
+    id: 'bayar', title: 'Pembayaran & Kuitansi', icon: 'cash', roles: ['office'],
     html: `
     <ol>
       <li>Di work order berstatus <i>Selesai</i>, tekan <b>Terima Pembayaran</b>.</li>
       <li>Pilih metode (Tunai / Transfer / QRIS / Debit). Untuk tunai, isi uang diterima atau tekan tombol nominal cepat — kembalian dihitung otomatis.</li>
-      <li>Tekan <b>Simpan — Lunas</b>. Kwitansi digital langsung dibuat.</li>
+      <li>Tekan <b>Simpan — Lunas</b>. Kuitansi digital langsung dibuat.</li>
     </ol>
-    <h4>Pilihan kwitansi</h4>
+    <h4>Pilihan kuitansi</h4>
     <ul>
-      <li><b>Kirim ke WhatsApp</b> — membuka WA ke nomor pelanggan berisi link kwitansi (pelanggan bisa unduh PDF).</li>
+      <li><b>Kirim ke WhatsApp</b> — membuka WA ke nomor pelanggan berisi link kuitansi (pelanggan bisa unduh PDF).</li>
       <li><b>Bagikan file PDF</b> — pilih WhatsApp lalu kontak pelanggan untuk mengirim file PDF-nya.</li>
-      <li><b>Unduh PDF</b> — kwitansi berukuran <b>½ A4 mendatar</b> (210 × 148 mm).</li>
-      <li><b>Cetak kwitansi</b> / <b>Cetak nota rincian</b> — ukuran ½ A4. Pilih <b>1 lembar</b> (dicetak di bagian atas A4) atau <b>2 rangkap</b> (atas untuk pelanggan, bawah arsip bengkel), lalu gunting di garis putus-putus. Pilihan terakhir diingat.</li>
+      <li><b>Unduh PDF</b> — kuitansi berukuran <b>½ A4 mendatar</b> (210 × 148 mm).</li>
+      <li><b>Cetak kuitansi</b> / <b>Cetak nota rincian</b> — ukuran ½ A4. Pilih <b>1 lembar</b> (dicetak di bagian atas A4) atau <b>2 rangkap</b> (atas untuk pelanggan, bawah arsip bengkel), lalu gunting di garis putus-putus. Pilihan terakhir diingat.</li>
     </ul>
     <h4>Pengaturan printer</h4>
     <ul>
@@ -98,14 +98,14 @@ export const GUIDE = [
       <li>Matikan "Headers and footers" agar tidak muncul alamat web di kertas.</li>
       <li>Transaksi dengan item sangat banyak (lebih dari 9) otomatis dicetak 1 lembar ukuran penuh.</li>
     </ul>
-    <p>Kwitansi berisi nomor, tanggal lengkap, terbilang, cap LUNAS, watermark logo, QR code verifikasi & barcode. Pelanggan yang memindai QR akan melihat kwitansi asli dari database.</p>
-    <p>Kwitansi bisa dibuka lagi kapan saja dari work order berstatus Lunas → <b>Kwitansi PDF & WhatsApp</b>.</p>
+    <p>Kuitansi berisi nomor, tanggal lengkap, terbilang, cap LUNAS, watermark logo, QR code verifikasi & barcode. Pelanggan yang memindai QR akan melihat kuitansi asli dari database.</p>
+    <p>Kuitansi bisa dibuka lagi kapan saja dari work order berstatus Lunas → <b>Kuitansi PDF & WhatsApp</b>.</p>
     <p class="tip">Kasir wajib <b>membuka kas</b> sebelum bisa menerima pembayaran. Pembayaran tunai otomatis masuk perhitungan laci; transfer/QRIS/debit tidak.</p>
     <h4>Salah input pembayaran?</h4>
     <ul>
       <li><b>Kasir</b>: buka transaksinya → <b>Ajukan Koreksi (salah input)</b> → tunggu persetujuan Management. Lihat bagian <i>Koreksi Salah Input</i>.</li>
-      <li><b>Admin/Management</b>: tekan <b>Batalkan Pembayaran</b> → status kembali Selesai & kwitansi dibatalkan → perbaiki → bayar ulang.</li>
-      <li><b>Management</b> dapat <b>Hapus WO</b> permanen (stok kembali, jasa & kwitansi ikut terhapus).</li>
+      <li><b>Admin/Management</b>: tekan <b>Batalkan Pembayaran</b> → status kembali Selesai & kuitansi dibatalkan → perbaiki → bayar ulang.</li>
+      <li><b>Management</b> dapat <b>Hapus WO</b> permanen (stok kembali, jasa & kuitansi ikut terhapus).</li>
     </ul>`,
   },
   {
@@ -150,7 +150,7 @@ export const GUIDE = [
     html: `
     <p>Kasir <b>tidak bisa mengubah atau menghapus</b> data yang sudah tersimpan (transaksi lunas, pengeluaran, kas yang sudah ditutup). Bila salah input, kasir <b>mengajukan koreksi</b> dan Management yang memutuskan. Setelah disetujui, perubahan <b>diterapkan otomatis</b> oleh aplikasi.</p>
     <table class="g-tbl"><tr><th>Salah input</th><th>Di mana mengajukan</th><th>Pilihan koreksi</th><th>Jika disetujui</th></tr>
-      <tr><td>Metode bayar salah (mis. Tunai padahal Transfer)</td><td>Buka transaksi lunas → <b>Ajukan Koreksi</b></td><td>Salah metode bayar</td><td>Metode diganti, kwitansi diperbarui, hitungan kas ikut menyesuaikan</td></tr>
+      <tr><td>Metode bayar salah (mis. Tunai padahal Transfer)</td><td>Buka transaksi lunas → <b>Ajukan Koreksi</b></td><td>Salah metode bayar</td><td>Metode diganti, kuitansi diperbarui, hitungan kas ikut menyesuaikan</td></tr>
       <tr><td>Item, harga, jumlah, atau pelanggan salah</td><td>Buka transaksi lunas → <b>Ajukan Koreksi</b></td><td>Batalkan pembayaran</td><td>Pembayaran dibatalkan (penjualan: stok kembali). Kasir memperbaiki lalu <b>bayar ulang</b></td></tr>
       <tr><td>Pengeluaran salah jumlah/tanggal/metode/keterangan</td><td>Pengeluaran → tombol <b>Koreksi</b> di baris tersebut</td><td>Ubah data</td><td>Data pengeluaran diperbarui</td></tr>
       <tr><td>Pengeluaran dobel / tidak jadi</td><td>Pengeluaran → <b>Koreksi</b></td><td>Hapus</td><td>Pengeluaran dihapus</td></tr>
@@ -189,7 +189,7 @@ export const GUIDE = [
       <li>Menu <b>Jual Sparepart</b> (atau tombol <i>Jual</i> di Dashboard / Servis).</li>
       <li>Isi nama & no. WhatsApp pembeli bila perlu (boleh dikosongkan) → <b>Mulai transaksi</b>.</li>
       <li><b>+ Sparepart</b> → pilih barang & jumlah. Ulangi untuk barang lain.</li>
-      <li><b>Terima Pembayaran</b> → stok langsung terpotong, kwitansi bisa dikirim ke WhatsApp / dicetak.</li>
+      <li><b>Terima Pembayaran</b> → stok langsung terpotong, kuitansi bisa dikirim ke WhatsApp / dicetak.</li>
     </ol>
     <ul>
       <li>Penjualan yang belum dibayar berstatus <i>Draft</i> dan tampil di menu Servis › tab Aktif.</li>
@@ -273,6 +273,8 @@ export const GUIDE = [
   {
     id: 'sparepart', title: 'Sparepart & Stok (belanja stok)', icon: 'box', roles: ['office'],
     html: `
+    <h4>Daftar sparepart</h4>
+    <p>Daftar diberi <b>nomor urut</b> dan dibagi per <b>halaman (30 sparepart)</b>. Pindah halaman dengan tombol di bawah daftar. Pencarian tetap mencari di semua halaman.</p>
     <h4>Stok berkurang otomatis</h4>
     <p>Saat work order ditandai <b>Selesai</b>, sparepart yang dipakai langsung dikurangi dari stok. Saat <b>Buka Kembali</b> atau <b>Batalkan WO</b>, stok dikembalikan.</p>
     <h4>Belanja / stok masuk — <u>hanya lewat +Stok</u></h4>
@@ -291,6 +293,16 @@ export const GUIDE = [
       <li>Tekan +Stok sejumlah yang dibeli → stok kembali 0 dan belanja tercatat.</li>
     </ol>
     <p class="tip">Kasir hanya bisa melihat sparepart (tanpa harga modal). Tambah/ubah/hapus & +Stok khusus Admin/Management — kasir cukup menyerahkan nota toko ke Admin.</p>`,
+  },
+  {
+    id: 'hapus', title: 'Menghapus Data (wajib kata sandi)', icon: 'shield', roles: ['office'],
+    html: `
+    <p>Setiap penghapusan data tersimpan wajib dikonfirmasi dengan <b>kata sandi akun yang sedang login</b>: pelanggan, kendaraan, sparepart, jasa, mekanik, pengeluaran, work order/penjualan, booking, catatan kas, akses staf, dan persetujuan koreksi "hapus".</p>
+    <ul>
+      <li>Kata sandi salah → data tidak terhapus. Terlalu sering salah → tunggu beberapa menit.</li>
+      <li>Menghapus baris item saat menyusun work order yang belum dibayar tidak perlu kata sandi (itu masih tahap mengedit).</li>
+      <li>Semua penghapusan tercatat di Jejak Aktivitas beserta nama & perangkatnya.</li>
+    </ul>`,
   },
   {
     id: 'jasa', title: 'Daftar Jasa', icon: 'tag', roles: ['office'],
@@ -398,7 +410,7 @@ export const GUIDE = [
     id: 'pengaturan', title: 'Pengaturan, Staf & Cadangan', icon: 'sliders', roles: ['admin'],
     html: `
     <ul>
-      <li><b>Profil Bengkel</b>: nama, alamat, no. WA, jam buka, catatan nota — tampil di nota, kwitansi & halaman booking.</li>
+      <li><b>Profil Bengkel</b>: nama, alamat, no. WA, jam buka, catatan nota — tampil di nota, kuitansi & halaman booking.</li>
       <li><b>Jam pengingat tutup kas</b>: pada jam ini kasir mendapat pop-up untuk menutup kas (default 17:00).</li>
       <li><b>Tanggal gajian</b>: hari pembayaran gaji + komisi (default 30) — dipakai pengingat Dashboard & isian otomatis Penggajian.</li>
       <li><b>Staf & Hak Akses</b> → <b>Buat akun staf</b>: nama, email, kata sandi awal, peran (Kasir / Admin*), gaji pokok (opsional). Cabut akses dengan ikon tempat sampah. <small>*Admin hanya bisa dibuat Management.</small></li>
@@ -410,7 +422,7 @@ export const GUIDE = [
     id: 'peran', title: 'Hak akses tiap peran', icon: 'shield', roles: ['office'],
     html: `
     <table class="g-tbl"><tr><th>Fitur</th><th>Management</th><th>Admin</th><th>Kasir</th></tr>
-      <tr><td>Servis, pembayaran, kwitansi, booking</td><td>✓</td><td>✓</td><td>✓</td></tr>
+      <tr><td>Servis, pembayaran, kuitansi, booking</td><td>✓</td><td>✓</td><td>✓</td></tr>
       <tr><td>Ubah harga item, jasa manual</td><td>✓</td><td>✓</td><td>–</td></tr>
       <tr><td>Diskon item / nota</td><td>✓ langsung</td><td>✓ langsung</td><td>ajukan, perlu persetujuan</td></tr>
       <tr><td>Jual sparepart tanpa servis</td><td>✓</td><td>✓</td><td>✓</td></tr>

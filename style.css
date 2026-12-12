@@ -494,7 +494,7 @@ body.public { min-height: 100vh; display: flex; flex-direction: column; }
 .nota-sign div { width: 40%; }
 .nota-foot { text-align: center; font-size: 9px; color: #666; margin-top: 16px; }
 
-/* ---------- Kwitansi: pilihan kirim ---------- */
+/* ---------- Kuitansi: pilihan kirim ---------- */
 .kw-prep { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--panel-2); border-left: 3px solid var(--line); font-size: 13px; color: var(--text-2); }
 .kw-prep .spinner { width: 18px; height: 18px; border-width: 2px; margin: 0; }
 .kw-prep.ok { border-left-color: var(--ok); color: var(--h-ok); }
@@ -509,7 +509,7 @@ body.public { min-height: 100vh; display: flex; flex-direction: column; }
 .kw-opt.wa svg.i, .kw-opt.wa small { color: rgba(255, 255, 255, .9); }
 .kw-opt:disabled { opacity: .5; cursor: not-allowed; }
 
-/* ---------- Halaman kwitansi publik ---------- */
+/* ---------- Halaman kuitansi publik ---------- */
 .kw-main { flex: 1; width: 100%; max-width: 640px; margin: 0 auto; padding: 24px 14px 40px; }
 .kw-verified { background: rgba(34, 197, 94, .12); color: var(--h-ok); border-left: 3px solid var(--ok); padding: 10px 14px; font-size: 13px; margin-bottom: 14px; }
 .kw-paper { position: relative; background: #fff; color: #141416; padding: 24px 22px; box-shadow: 0 20px 60px rgba(0, 0, 0, .35); border-top: 5px solid #141416; }
@@ -594,7 +594,7 @@ body.public { min-height: 100vh; display: flex; flex-direction: column; }
 .pay-change strong { font-family: var(--head); font-style: italic; font-size: 20px; }
 @media (max-width: 560px) { .login-foot .ver-link { display: inline; } }
 
-/* ---------- Watermark logo (kwitansi & nota) ---------- */
+/* ---------- Watermark logo (kuitansi & nota) ---------- */
 .kw-paper, .nota { position: relative; isolation: isolate; }
 .kw-paper::after, .nota::after {
   content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
@@ -729,7 +729,7 @@ body.public { min-height: 100vh; display: flex; flex-direction: column; }
 .kpi-go svg.i { width: 16px; height: 16px; }
 .kpi.click:hover .kpi-go { opacity: 1; }
 
-/* ---------- Nota & kwitansi ½ A4 mendatar ---------- */
+/* ---------- Nota & kuitansi ½ A4 mendatar ---------- */
 .nota-h { display: flex; flex-direction: column; font-size: 9.6px; line-height: 1.35; }
 .nh-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 4px; }
 .nh-top img { width: 34mm; }
@@ -798,3 +798,10 @@ body.public { min-height: 100vh; display: flex; flex-direction: column; }
 .kw-sig { font-size: 10px; } .kw-sig span { color: #333; } .kw-sig code { font-size: 9px; font-weight: 700; }
 .nh-right { border-left-color: #999; }
 .kw-sig code { background: none !important; color: #000 !important; padding: 0; letter-spacing: .05em; }
+
+/* Nomor urut & halaman daftar */
+.num-col { width: 1%; white-space: nowrap; }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.pager-btns { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.pager-btns .btn { min-width: 36px; justify-content: center; }
+.pg-gap { padding: 0 4px; color: var(--muted); }

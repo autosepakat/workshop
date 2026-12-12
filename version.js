@@ -1,14 +1,19 @@
 // Riwayat versi — AutoSepakat Workshop · Copyright © SRISP 2026
-export const VERSION = '2.9.1';
+export const VERSION = '2.10.0';
 export const CHANGELOG = [
+  { v: '2.10.0', d: '13 Des 2026', items: [
+    'Istilah baku: "Kuitansi" (sebelumnya kwitansi) di seluruh aplikasi; tautan kuitansi lama tetap berfungsi',
+    'Setiap penghapusan data wajib konfirmasi kata sandi',
+    'Sparepart: nomor urut & halaman (30 per halaman)',
+  ] },
   { v: '2.9.1', d: '12 Des 2026', items: [
-    'Kwitansi & nota: bingkai tepi, huruf lebih besar & hitam pekat agar jelas saat dicetak',
-    'Catatan transaksi & catatan nota (garansi) selalu tampil di kwitansi',
+    'Kuitansi & nota: bingkai tepi, huruf lebih besar & hitam pekat agar jelas saat dicetak',
+    'Catatan transaksi & catatan nota (garansi) selalu tampil di kuitansi',
   ] },
   { v: '2.9.0', d: '12 Des 2026', items: [
-    'Kwitansi PDF ukuran ½ A4 mendatar (210 × 148 mm)',
-    'Cetak nota & kwitansi ½ A4: 1 lembar atau 2 rangkap (pelanggan + arsip) dalam 1 kertas A4',
-    'Tata letak nota & kwitansi 2 kolom: rincian di kiri, total + tanda tangan di kanan',
+    'Kuitansi PDF ukuran ½ A4 mendatar (210 × 148 mm)',
+    'Cetak nota & kuitansi ½ A4: 1 lembar atau 2 rangkap (pelanggan + arsip) dalam 1 kertas A4',
+    'Tata letak nota & kuitansi 2 kolom: rincian di kiri, total + tanda tangan di kanan',
   ] },
   { v: '2.8.1', d: '12 Des 2026', items: [
     'Kartu Dashboard bisa diketuk untuk melihat rincian: pendapatan, motor masuk, di bengkel, booking baru',
@@ -21,7 +26,7 @@ export const CHANGELOG = [
   { v: '2.7.1', d: '12 Des 2026', items: [
     'No. mesin wajib saat input kendaraan + cek duplikasi otomatis',
     'Motor ganti pelat tetap satu data (riwayat servis tidak terpecah)',
-    'No. mesin tampil di work order, nota & kwitansi',
+    'No. mesin tampil di work order, nota & kuitansi',
   ] },
   { v: '2.7.0', d: '12 Des 2026', items: [
     'Kas Harian: buka & tutup kas dengan hitung pecahan, selisih otomatis, setoran ke Management',
@@ -41,8 +46,8 @@ export const CHANGELOG = [
     'Pesan kesalahan memakai bahasa sehari-hari; nomor versi seragam di seluruh aplikasi',
   ] },
   { v: '2.5.0', d: '12 Des 2026', items: [
-    'Jual Sparepart: penjualan langsung tanpa servis (stok, kwitansi, laporan)',
-    'Diskon per item & per nota; tampil di nota, kwitansi, laporan & Excel',
+    'Jual Sparepart: penjualan langsung tanpa servis (stok, kuitansi, laporan)',
+    'Diskon per item & per nota; tampil di nota, kuitansi, laporan & Excel',
     'Kasir mengajukan diskon → Management menyetujui/menolak secara realtime (menu Persetujuan Diskon)',
     'Komisi mekanik dihitung dari nilai setelah diskon item',
   ] },
@@ -66,8 +71,8 @@ export const CHANGELOG = [
     'Keamanan: dukungan App Check (reCAPTCHA v3), booking dibatasi 1x per no. HP per tanggal, jebakan bot',
   ] },
   { v: '2.3.1', d: '12 Des 2026', items: [
-    'Watermark logo bengkel pada kwitansi PDF, kwitansi online, nota cetak & laporan mekanik',
-    'Tanggal di kwitansi kini lengkap dengan hari & tahun; tanggal di aplikasi & Excel menyertakan tahun',
+    'Watermark logo bengkel pada kuitansi PDF, kuitansi online, nota cetak & laporan mekanik',
+    'Tanggal di kuitansi kini lengkap dengan hari & tahun; tanggal di aplikasi & Excel menyertakan tahun',
   ] },
   { v: '2.3.0', d: '12 Des 2026', items: [
     'Hak akses per peran: Management, Admin, Kasir, Mekanik',
@@ -86,8 +91,8 @@ export const CHANGELOG = [
   ] },
   { v: '2.1.0', d: '12 Des 2026', items: [
     'Mode terang & gelap',
-    'Kwitansi digital PDF dengan QR code verifikasi & barcode',
-    'Kirim kwitansi ke WhatsApp pelanggan',
+    'Kuitansi digital PDF dengan QR code verifikasi & barcode',
+    'Kirim kuitansi ke WhatsApp pelanggan',
   ] },
   { v: '2.0.0', d: '12 Des 2026', items: [
     'Desain baru bertema otomotif, halaman depan login',

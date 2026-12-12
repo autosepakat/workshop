@@ -2165,6 +2165,7 @@ async function printKwitansi(r, url) {
           <tr class="grand"><td>TOTAL</td><td>${rp(r.total)}</td></tr>
           <tr><td>Dibayar (${esc(r.metodeBayar || '-')})</td><td>${rp(r.dibayar)}</td></tr><tr><td>Kembali</td><td>${rp(r.kembali)}</td></tr></table>
         <div class="kw-stamp">LUNAS</div>
+        ${r.catatan || st.catatanNota ? `<div class="kw-notes">${r.catatan ? `<p><b>Catatan:</b> ${esc(r.catatan)}</p>` : ''}${st.catatanNota ? `<p>${esc(st.catatanNota)}</p>` : ''}</div>` : ''}
         <div class="kw-bottom"><div class="kw-qr">${qr.createSvgTag(2, 0)}</div>
           <div class="kw-sig"><span>Hormat kami,</span><b>${esc(showName(r.kasir) || st.nama)}</b><div class="kw-bar">${bar.outerHTML}</div><code>${esc(r.receiptNo)}</code></div></div>
       </div>

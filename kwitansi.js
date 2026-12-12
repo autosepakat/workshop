@@ -52,6 +52,7 @@ const id = new URLSearchParams(location.search).get('k') || '';
         <div class="kw-stamp">LUNAS</div>
       </div>
       <div class="kw-codes"><div class="kw-qr">${qrSvg(location.href, 120)}</div><div class="kw-bar">${barcodeSvg(r.receiptNo)}</div></div>
+      ${r.catatan ? `<p class="kw-note"><b>Catatan:</b> ${esc(r.catatan)}</p>` : ''}
       ${b.catatanNota ? `<p class="kw-note">${esc(b.catatanNota)}</p>` : ''}
     </article>
     <div class="kw-actions">

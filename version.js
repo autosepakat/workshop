@@ -1,6 +1,10 @@
 // Riwayat versi — AutoSepakat Workshop · Copyright © SRISP 2026
-export const VERSION = '2.9.0';
+export const VERSION = '2.9.1';
 export const CHANGELOG = [
+  { v: '2.9.1', d: '12 Des 2026', items: [
+    'Kwitansi & nota: bingkai tepi, huruf lebih besar & hitam pekat agar jelas saat dicetak',
+    'Catatan transaksi & catatan nota (garansi) selalu tampil di kwitansi',
+  ] },
   { v: '2.9.0', d: '12 Des 2026', items: [
     'Kwitansi PDF ukuran ½ A4 mendatar (210 × 148 mm)',
     'Cetak nota & kwitansi ½ A4: 1 lembar atau 2 rangkap (pelanggan + arsip) dalam 1 kertas A4',

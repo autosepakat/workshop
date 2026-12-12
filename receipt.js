@@ -52,7 +52,7 @@ export function buildReceipt(o, st, kasir) {
     orderNo: o.no, orderId: o.id || '',
     tanggal: o.paidAt || new Date().toISOString(),
     customerNama: o.customerNama || '', nopol: o.nopol || '', kendaraan: o.kendaraan || '', km: Number(o.km) || 0, noMesin: o.noMesin || '',
-    mechanicNama: o.mechanicNama || '', keluhan: o.keluhan || '',
+    mechanicNama: o.mechanicNama || '', keluhan: o.keluhan || '', catatan: o.catatan || '',
     jenis: o.jenis || 'servis', items, subtotal, diskonItem, diskon: Number(o.diskon) || 0, total: Number(o.total) || 0,
     metodeBayar: o.metodeBayar || '', dibayar: Number(o.dibayar) || 0, kembali: Number(o.kembali) || 0,
     kasir: showName(o.kasir || kasir || ''),
@@ -103,52 +103,51 @@ export async function receiptPDF(r, url) {
   await loadLibs();
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ unit: 'mm', format: 'a5', orientation: 'landscape' });
-  const W = 210, H = 148, M = 9, R = W - M;
+  const W = 210, H = 148, M = 10, R = W - M;
   const LX = M, LR = 134;          // kolom kiri: identitas & rincian
   const RX = 141, RW = R - RX;     // kolom kanan: total, cap, tanda tangan, QR
-  const RED = [225, 6, 0], INK = [20, 20, 22], GREY = [110, 110, 116];
+  const RED = [225, 6, 0], INK = [0, 0, 0], GREY = [55, 55, 60];
   const b = r.bengkel || {};
   const jual = r.jenis === 'jual';
   r = { ...r, kasir: showName(r.kasir) };
 
   const frame = async (cont = false) => {
     await watermark(doc, W, H);
-    doc.setFillColor(...INK); doc.rect(0, 0, W, 3, 'F');
-    doc.setFillColor(...RED); doc.rect(0, 3, W * 0.36, 1.2, 'F');
-    try { doc.addImage(await getLogo(), 'PNG', M, 7, 40, 40 * 282 / 947); } catch {}
-    doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5);
-    doc.text(t(b.nama), R, 10, { align: 'right' });
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(7); doc.setTextColor(...GREY);
-    let hy = 13.6;
-    doc.splitTextToSize(t(b.alamat), 90).slice(0, 2).forEach((ln) => { doc.text(ln, R, hy, { align: 'right' }); hy += 3; });
+    // bingkai
+    doc.setDrawColor(...INK); doc.setLineWidth(0.5); doc.rect(4.5, 4.5, W - 9, H - 9);
+    doc.setDrawColor(...RED); doc.setLineWidth(1.2); doc.line(4.5, 4.5, 60, 4.5);
+    try { doc.addImage(await getLogo(), 'PNG', M, 8, 40, 40 * 282 / 947); } catch {}
+    doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(11.5);
+    doc.text(t(b.nama), R, 11, { align: 'right' });
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(...GREY);
+    let hy = 14.8;
+    doc.splitTextToSize(t(b.alamat), 95).slice(0, 2).forEach((ln) => { doc.text(ln, R, hy, { align: 'right' }); hy += 3.4; });
     if (b.hp) doc.text('Telp/WA ' + t(b.hp), R, hy, { align: 'right' });
-    // judul
-    const ty = 22;
-    doc.setFillColor(...INK); doc.rect(M, ty, W - 2 * M, 8, 'F');
-    doc.setFillColor(...RED); doc.rect(M, ty, 2, 8, 'F');
-    doc.setTextColor(255); doc.setFont('helvetica', 'bolditalic'); doc.setFontSize(12);
-    doc.text('KWITANSI PEMBAYARAN' + (cont ? ' (lanjutan)' : ''), M + 5, ty + 5.6);
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
-    doc.text('No. ' + t(r.receiptNo) + '   |   ' + t(fmtDT(r.tanggal)), R - 3, ty + 5.4, { align: 'right' });
-    // kaki
-    doc.setFillColor(...INK); doc.rect(0, H - 7, W, 7, 'F');
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(6.3); doc.setTextColor(230);
-    doc.text('Kwitansi digital sah tanpa tanda tangan basah', M, H - 2.6);
-    doc.setFont('helvetica', 'normal'); doc.setTextColor(170);
-    doc.text(doc.splitTextToSize(t(url.replace(/^https?:\/\//, '')), 90)[0], W / 2, H - 2.6, { align: 'center' });
-    doc.setFont('helvetica', 'bold'); doc.setTextColor(230);
-    doc.text('Copyright © SRISP 2026', R, H - 2.6, { align: 'right' });
-    return ty + 13;
+    // judul: teks hitam di atas putih (jelas saat dicetak)
+    const ty = 23.5;
+    doc.setFillColor(...RED); doc.rect(M, ty, 2, 8.5, 'F');
+    doc.setTextColor(...INK); doc.setFont('helvetica', 'bolditalic'); doc.setFontSize(14);
+    doc.text('KWITANSI PEMBAYARAN' + (cont ? ' (lanjutan)' : ''), M + 5, ty + 6.4);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
+    doc.text('No. ' + t(r.receiptNo), R, ty + 3.6, { align: 'right' });
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(9);
+    doc.text(t(fmtDT(r.tanggal)), R, ty + 7.8, { align: 'right' });
+    doc.setDrawColor(...INK); doc.setLineWidth(0.6); doc.line(M, ty + 10, R, ty + 10);
+    // kaki (di dalam bingkai)
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(6.8); doc.setTextColor(...GREY);
+    doc.text('Kwitansi digital sah tanpa tanda tangan basah  |  ' + doc.splitTextToSize(t(url.replace(/^https?:\/\//, '')), 80)[0], M, H - 7);
+    doc.text('Copyright \u00A9 SRISP 2026', R, H - 7, { align: 'right' });
+    return ty + 15.5;
   };
   let y = await frame();
 
   // ---- kolom kiri: "telah terima dari"
   const row = (label, val, bold = false) => {
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor(...GREY); doc.text(label, LX, y);
-    doc.setTextColor(...INK); doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(8.5);
-    const lines = doc.splitTextToSize(t(val), LR - LX - 29);
-    doc.text(lines, LX + 29, y);
-    y += Math.max(1, lines.length) * 3.9;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...GREY); doc.text(label, LX, y);
+    doc.setTextColor(...INK); doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(9.5);
+    const lines = doc.splitTextToSize(t(val), LR - LX - 31);
+    doc.text(lines, LX + 31, y);
+    y += Math.max(1, lines.length) * 4.3;
   };
   row('Telah terima dari', r.customerNama, true);
   row('Uang sejumlah', terbilang(r.total), true);
@@ -163,33 +162,33 @@ export async function receiptPDF(r, url) {
   doc.setDrawColor(225); doc.setLineWidth(0.2); doc.line(LX, y - 2.4, LR, y - 2.4); y += 1.4;
   const half = (LR - LX) / 2;
   meta.forEach(([k, v], i) => {
-    const x = LX + (i % 2) * half, yy = y + Math.floor(i / 2) * 3.9;
-    doc.setFont('helvetica', 'normal'); doc.setFontSize(7.3); doc.setTextColor(...GREY); doc.text(k, x, yy);
-    doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.text(doc.splitTextToSize(t(v), half - 19)[0], x + 17, yy);
+    const x = LX + (i % 2) * half, yy = y + Math.floor(i / 2) * 4.2;
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.2); doc.setTextColor(...GREY); doc.text(k, x, yy);
+    doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.text(doc.splitTextToSize(t(v), half - 21)[0], x + 19, yy);
   });
-  y += Math.ceil(meta.length / 2) * 3.9 + 1.6;
+  y += Math.ceil(meta.length / 2) * 4.2 + 1.6;
 
   // ---- tabel item (kolom kiri)
   const cols = [LX + 2, LR - 42, LR - 21, LR - 1];
   const head = () => {
     doc.setFillColor(242, 241, 238); doc.rect(LX, y - 3.6, LR - LX, 5.4, 'F');
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(6.8); doc.setTextColor(...GREY);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(7.6); doc.setTextColor(...INK);
     doc.text('URAIAN', cols[0], y); doc.text('QTY', cols[1], y, { align: 'right' }); doc.text('HARGA', cols[2], y, { align: 'right' }); doc.text('JUMLAH', cols[3], y, { align: 'right' });
     y += 4.8;
   };
   head();
   for (const it of (r.items || [])) {
-    doc.setFontSize(7.8);
+    doc.setFontSize(8.8);
     const name = doc.splitTextToSize(t(it.nama), cols[1] - 12 - cols[0]);
-    const need = name.length * 3.5 + (it.diskon ? 3.2 : 0) + 1.2;
-    if (y + need > H - 10) { doc.addPage('a5', 'landscape'); y = await frame(true); head(); doc.setFontSize(7.8); }
+    const need = name.length * 3.9 + (it.diskon ? 3.2 : 0) + 1.2;
+    if (y + need > H - 11) { doc.addPage('a5', 'landscape'); y = await frame(true); head(); doc.setFontSize(8.8); }
     doc.setTextColor(...INK); doc.setFont('helvetica', 'normal');
     doc.setFillColor(...(it.type === 'part' ? RED : INK)); doc.rect(LX, y - 2.4, 0.8, 2.8, 'F');
     doc.text(name, cols[0], y);
     doc.text(num(it.qty), cols[1], y, { align: 'right' });
     doc.text(rp(it.harga), cols[2], y, { align: 'right' });
     doc.setFont('helvetica', 'bold'); doc.text(rp(it.qty * it.harga - (it.diskon || 0)), cols[3], y, { align: 'right' });
-    y += name.length * 3.5;
+    y += name.length * 3.9;
     if (it.diskon) {
       doc.setFont('helvetica', 'italic'); doc.setFontSize(6.8); doc.setTextColor(...RED);
       doc.text(`Diskon - ${rp(it.diskon)} (dari ${rp(it.qty * it.harga)})`, cols[0], y - 0.4);
@@ -199,18 +198,13 @@ export async function receiptPDF(r, url) {
     doc.setDrawColor(235); doc.line(LX, y - 2.2, LR, y - 2.2);
   }
   if (!(r.items || []).length) { doc.setTextColor(...GREY); doc.setFontSize(8); doc.text('-', cols[0], y); y += 4; }
-  if (b.catatanNota && y < H - 13) {
-    doc.setFont('helvetica', 'italic'); doc.setFontSize(6.6); doc.setTextColor(...GREY);
-    doc.text(doc.splitTextToSize(t(b.catatanNota), LR - LX).slice(0, 2), LX, Math.max(y + 1.5, H - 13));
-  }
-
   // ---- kolom kanan (selalu di halaman terakhir)
-  let ry = 35;
-  doc.setDrawColor(230); doc.setLineWidth(0.2); doc.line(RX - 3.5, 34, RX - 3.5, H - 10);
+  let ry = 40.5;
+  doc.setDrawColor(200); doc.setLineWidth(0.25); doc.line(RX - 3.5, 37, RX - 3.5, H - 11);
   const tot = (k, v, big = false) => {
-    doc.setFont('helvetica', big ? 'bold' : 'normal'); doc.setFontSize(big ? 10.5 : 8);
+    doc.setFont('helvetica', big ? 'bold' : 'normal'); doc.setFontSize(big ? 12 : 9);
     doc.setTextColor(...(big ? INK : GREY)); doc.text(k, RX, ry);
-    doc.setTextColor(...INK); doc.text(v, R, ry, { align: 'right' }); ry += big ? 6 : 4.2;
+    doc.setTextColor(...INK); doc.text(v, R, ry, { align: 'right' }); ry += big ? 6.4 : 4.4;
   };
   tot('Subtotal', rp(r.subtotal));
   if (r.diskonItem) tot('Diskon item', '- ' + rp(r.diskonItem));
@@ -221,7 +215,7 @@ export async function receiptPDF(r, url) {
   tot('Kembali', rp(r.kembali));
 
   // cap LUNAS
-  const sx = RX + RW / 2, sy = ry + 9;
+  const sx = RX + RW / 2, sy = ry + 7;
   doc.setTextColor(...RED); doc.setDrawColor(...RED); doc.setLineWidth(0.8);
   doc.setFont('helvetica', 'bold'); doc.setFontSize(18);
   doc.text('LUNAS', sx, sy, { angle: 10, align: 'center' });
@@ -232,8 +226,18 @@ export async function receiptPDF(r, url) {
   };
   rr(sx + 0.4, sy - 3, 34, 11, 10);
 
+  // catatan (garansi / catatan transaksi) — selalu tampil
+  let ny = sy + 10;
+  const notes = [r.catatan && 'Catatan: ' + r.catatan, b.catatanNota].filter(Boolean);
+  const size = 22, by = H - 10.5 - size;
+  if (notes.length) {
+    doc.setFont('helvetica', 'italic'); doc.setFontSize(7.6); doc.setTextColor(...INK);
+    const lines = notes.flatMap((x) => doc.splitTextToSize(t(x), RW));
+    const maxL = Math.max(1, Math.floor((by - 2 - ny) / 3.2));
+    const shown = lines.length > maxL ? [...lines.slice(0, maxL - 1), lines[maxL - 1].replace(/.{0,3}$/, '...')] : lines;
+    doc.text(shown, RX, ny);
+  }
   // QR + barcode (kiri) & tanda tangan (kanan) di bawah kolom kanan
-  const size = 22, by = H - 9.5 - size;
   const qr = window.qrcode(0, 'M'); qr.addData(url); qr.make();
   const n = qr.getModuleCount(), cell = size / n;
   doc.setFillColor(0, 0, 0);
@@ -242,12 +246,12 @@ export async function receiptPDF(r, url) {
   window.JsBarcode(canvas, r.receiptNo, { format: 'CODE128', displayValue: false, margin: 0, height: 60, width: 2 });
   const bx = RX + size + 3, bw = R - bx;
   doc.addImage(canvas.toDataURL('image/png'), 'PNG', bx, by + size - 9, bw, 7);
-  doc.setFont('courier', 'bold'); doc.setFontSize(6.5); doc.setTextColor(...INK);
+  doc.setFont('courier', 'bold'); doc.setFontSize(7.5); doc.setTextColor(...INK);
   doc.text(t(r.receiptNo), bx + bw / 2, by + size + 0.6, { align: 'center' });
-  doc.setFont('helvetica', 'normal'); doc.setFontSize(6.6); doc.setTextColor(...GREY);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(7.6); doc.setTextColor(...GREY);
   doc.text('Hormat kami,', bx + bw / 2, by + 1.5, { align: 'center' });
   doc.setDrawColor(190); doc.setLineWidth(0.2); doc.line(bx + 2, by + 9.5, R - 2, by + 9.5);
-  doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(7);
+  doc.setTextColor(...INK); doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
   doc.text(doc.splitTextToSize(t(r.kasir || b.nama), bw)[0], bx + bw / 2, by + 12.6, { align: 'center' });
 
   doc.setProperties({ title: 'Kwitansi ' + r.receiptNo, subject: 'Kwitansi pembayaran', author: b.nama || 'AutoSepakat Workshop', creator: 'AutoSepakat Workshop' });
